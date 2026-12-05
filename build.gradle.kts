@@ -19,7 +19,13 @@ ktfmt { kotlinLangStyle() }
 fun KtfmtBaseTask.useRepoKotlinSources() {
     source = fileTree(rootDir)
     include("**/*.kt", "**/*.kts")
-    exclude("**/build/**", ".*generated.*", "**/amneziawg-tools/**", "**/.gradle/**")
+    exclude(
+        "**/build/**",
+        ".*generated.*",
+        "**/amneziawg-tools/**",
+        "**/.gradle/**",
+        "**/wgtunnel-core/**",
+    )
 }
 
 tasks.register<KtfmtFormatTask>("format") {

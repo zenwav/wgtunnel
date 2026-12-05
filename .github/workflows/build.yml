@@ -22,6 +22,16 @@ on:
         options:
           - fdroid
           - standalone
+      core_repository:
+        type: string
+        description: "Engine repository (owner/name)"
+        required: false
+        default: zenwav/wgtunnel-core
+      core_ref:
+        type: string
+        description: "Engine branch, tag or SHA"
+        required: false
+        default: feat/root-vpn
     secrets:
       SIGNING_KEY_ALIAS:
         required: false
@@ -45,6 +55,16 @@ on:
         description: "Product flavor"
         required: false
         default: fdroid
+      core_repository:
+        type: string
+        description: "Engine repository (owner/name)"
+        required: false
+        default: zenwav/wgtunnel-core
+      core_ref:
+        type: string
+        description: "Engine branch, tag or SHA"
+        required: false
+        default: feat/root-vpn
     secrets:
       SIGNING_KEY_ALIAS:
         required: false
@@ -77,6 +97,13 @@ jobs:
           fetch-depth: 0
           submodules: recursive
           persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: ${{ inputs.core_repository || 'zenwav/wgtunnel-core' }}
+          ref: ${{ inputs.core_ref || 'feat/root-vpn' }}
+          path: wgtunnel-core
+          submodules: recursive
+          persist-credentials: false
       - name: Read JDK version
         id: jdk
         run: |
@@ -102,19 +129,24 @@ jobs:
           store_path=${{ env.KEY_STORE_LOCATION }}${{ env.KEY_STORE_FILE }}
           echo "KEY_STORE_PATH=$store_path" >> $GITHUB_ENV
 
+      - name: Unit tests
+        if: ${{ inputs.build_type == 'debug' }}
+        run: |
+          flavor=${{ inputs.flavor }}
+          ./gradlew :app:test${flavor^}DebugUnitTest -Pwgtunnel.coreDir=wgtunnel-core --stacktrace
       - name: Build APK
         run: |
           flavor=${{ inputs.flavor }}
           build_type=${{ inputs.build_type }}
           case $build_type in
             "release")
-              ./gradlew :app:assemble${flavor^}Release --info
+              ./gradlew :app:assemble${flavor^}Release -Pwgtunnel.coreDir=wgtunnel-core --info
               ;;
             "nightly")
-              ./gradlew :app:assemble${flavor^}Nightly --info
+              ./gradlew :app:assemble${flavor^}Nightly -Pwgtunnel.coreDir=wgtunnel-core --info
               ;;
             "debug")
-              ./gradlew :app:assemble${flavor^}Debug --stacktrace
+              ./gradlew :app:assemble${flavor^}Debug -Pwgtunnel.coreDir=wgtunnel-core --stacktrace
               ;;
           esac
         env:

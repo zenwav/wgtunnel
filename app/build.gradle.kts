@@ -124,6 +124,8 @@ configure<ApplicationExtension> {
 
         create(Constants.NIGHTLY) {
             initWith(buildTypes.getByName(Constants.RELEASE))
+            // Engine modules built from source (-Pwgtunnel.coreDir) have no nightly variant
+            matchingFallbacks += Constants.RELEASE
             applicationIdSuffix = ".nightly"
             resValue("string", "app_name", "WG Tunnel Nightly")
             manifestPlaceholders["providerAuthority"] = "${Constants.APP_NAME}.provider.nightly"

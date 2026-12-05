@@ -37,6 +37,21 @@ rootProject.name = "WG Tunnel"
 //	}
 // }
 
+// Fork: build the engine from source (zenwav/wgtunnel-core), see
+// docs/superpowers/specs/2026-12-05-root-mode-design.md §7
+providers.gradleProperty("wgtunnel.coreDir").orNull?.let { coreDir ->
+    includeBuild(coreDir) {
+        dependencySubstitution {
+            substitute(module("com.wgtunnel:backend")).using(project(":backend"))
+            substitute(module("com.wgtunnel:backend-android")).using(project(":backend"))
+            substitute(module("com.wgtunnel:backend-android-jni"))
+                .using(project(":backend-android-jni"))
+            substitute(module("com.wgtunnel:hevtunnel")).using(project(":hevtunnel"))
+            substitute(module("com.wgtunnel:parser")).using(project(":parser"))
+        }
+    }
+}
+
 include(":app")
 
 include(":logcatter")

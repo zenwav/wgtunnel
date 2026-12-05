@@ -6,6 +6,7 @@ import com.wgtunnel.backend.root.RootCommands
 import com.wgtunnel.backend.root.RootSession
 import com.wgtunnel.backend.root.UidRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,10 +34,11 @@ class RootCommandsTest {
     @Test
     fun ipv6EnabledBeforeIpv6Routes() {
         val cmds = RootCommands.networkSetup(setup())
-        assertTrue(
-            cmds.indexOf("ndc interface ipv6 'wgtun3' enable") <
-                cmds.indexOf("ndc network route add 23456 'wgtun3' '::/0'"),
-        )
+        val enable = cmds.indexOf("ndc interface ipv6 'wgtun3' enable")
+        val route = cmds.indexOf("ndc network route add 23456 'wgtun3' '::/0'")
+        assertTrue(enable >= 0)
+        assertTrue(route >= 0)
+        assertTrue(enable < route)
     }
 
     @Test
@@ -122,5 +124,252 @@ class RootCommandsTest {
         val script = RootCommands.cleanupScript(s, "/d/session.json", "/d/cleanup.sh")
         assertTrue(script.startsWith("#!/system/bin/sh\n"))
         assertTrue(script.trimEnd().endsWith("rm -f '/d/session.json' '/d/cleanup.sh'"))
+    }
+
+    // --- fix round 1: argument safety edge cases ---
+
+    private fun net(raw: String) = RootArgs.canonicalNetwork(raw)!!
+
+    private val enableIpv6 = "ndc interface ipv6 'wgtun3' enable"
+
+    private fun session(
+        netId: Int = 23456,
+        ranges: List<UidRange> = listOf(UidRange(10308, 10308)),
+        capture: List<UidRange> = emptyList(),
+        dnsTable: Int? = null,
+    ) = RootSession(netId, "wgtun3", 10414, "boot", ranges, capture, dnsTable)
+
+    @Test
+    fun simpleBuilderFormats() {
+        assertEquals("ndc network protect allow 10414", RootCommands.protectAllow(10414))
+        assertEquals("ndc network create 23456 vpn 1", RootCommands.networkCreate(23456))
+        assertEquals(
+            "ip link set dev 'wgtun3' mtu 1420 up",
+            RootCommands.linkUp("wgtun3", 1420),
+        )
+        assertEquals(
+            "ndc network interface add 23456 'wgtun3'",
+            RootCommands.interfaceAdd(23456, "wgtun3"),
+        )
+        assertEquals(
+            "'/data/h' tun 'wgtun3' 'wgtunnel.root.x' 'abc' '/d/c.sh'",
+            RootCommands.helperTun("/data/h", "wgtun3", "wgtunnel.root.x", "abc", "/d/c.sh"),
+        )
+    }
+
+    @Test
+    fun invalidInterfaceNamesAreRejectedByEveryBuilder() {
+        for (bad in listOf("a b", "a'b", "", "wgtun1234567890a", "wgtun3\n", "x;reboot")) {
+            assertThrows(IllegalArgumentException::class.java) { RootCommands.linkUp(bad, 1420) }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.interfaceAdd(23456, bad)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.networkSetup(setup().copy(ifName = bad))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.helperTun("/data/h", bad, "sock", "tok", "/d/c.sh")
+            }
+        }
+    }
+
+    @Test
+    fun netIdBoundsAreEnforced() {
+        for (bad in listOf(RootCommands.NET_ID_MIN - 1, RootCommands.NET_ID_MAX + 1, 0, 100, -1)) {
+            assertThrows(IllegalArgumentException::class.java) { RootCommands.networkCreate(bad) }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.interfaceAdd(bad, "wgtun3")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.networkSetup(setup().copy(netId = bad))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.teardown(session(netId = bad))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.cleanupScript(session(netId = bad), "/d/s.json", "/d/c.sh")
+            }
+        }
+        assertEquals("ndc network create 4096 vpn 1", RootCommands.networkCreate(4096))
+        assertEquals("ndc network create 64511 vpn 1", RootCommands.networkCreate(64511))
+        assertEquals(
+            "ndc network destroy 4096",
+            RootCommands.teardown(session(netId = 4096)).last(),
+        )
+        assertEquals(
+            "ndc network destroy 64511",
+            RootCommands.teardown(session(netId = 64511)).last(),
+        )
+    }
+
+    @Test
+    fun teardownFlushesOnlyTheDnsTableConstant() {
+        val t = RootCommands.teardown(session(dnsTable = 254))
+        assertTrue("ip route flush table 31950" in t)
+        assertTrue("ip -6 route flush table 31950" in t)
+        assertTrue(t.none { "254" in it })
+    }
+
+    @Test
+    fun teardownWithoutDnsTableDoesNotFlush() {
+        val t = RootCommands.teardown(session(dnsTable = null))
+        assertEquals(
+            listOf(
+                "while ip rule del pref 12999 fwmark 0x0/0x20000 iif lo uidrange 10308-10308 2>/dev/null; do :; done",
+                "while ip -6 rule del pref 12999 fwmark 0x0/0x20000 iif lo uidrange 10308-10308 2>/dev/null; do :; done",
+                "ndc network destroy 23456",
+            ),
+            t,
+        )
+    }
+
+    @Test
+    fun teardownWithoutAnyRangesStillDestroys() =
+        assertEquals(
+            listOf("ndc network destroy 23456"),
+            RootCommands.teardown(session(ranges = emptyList())),
+        )
+
+    @Test
+    fun cleanupScriptExactAndQuotesPaths() {
+        assertEquals(
+            "#!/system/bin/sh\nndc network destroy 23456\nrm -f '/d/session.json' '/d/cleanup.sh'\n",
+            RootCommands.cleanupScript(
+                session(ranges = emptyList()),
+                "/d/session.json",
+                "/d/cleanup.sh",
+            ),
+        )
+        val quoted =
+            RootCommands.cleanupScript(
+                session(ranges = emptyList()),
+                "/d/it's/session.json",
+                "/d/a b/cleanup.sh",
+            )
+        assertTrue(
+            quoted.trimEnd().endsWith("rm -f '/d/it'\\''s/session.json' '/d/a b/cleanup.sh'"),
+        )
+    }
+
+    @Test
+    fun invalidSearchDomainsAreDroppedFromHelperDns() {
+        val cmds =
+            RootCommands.networkSetup(
+                setup()
+                    .copy(searchDomains = listOf("corp.example", "x'; reboot; '", "a b", "b.org")),
+            )
+        assertTrue("'/data/h' dns 23456 '198.18.0.2' 'corp.example,b.org'" in cmds)
+        assertTrue(cmds.none { "reboot" in it })
+    }
+
+    @Test
+    fun allInvalidSearchDomainsBecomeEmptyArgument() {
+        val cmds =
+            RootCommands.networkSetup(setup().copy(searchDomains = listOf("x'; reboot; '", "")))
+        assertTrue("'/data/h' dns 23456 '198.18.0.2' ''" in cmds)
+    }
+
+    @Test
+    fun dnsServersAreQuotedAndCommaJoined() {
+        val cmds =
+            RootCommands.networkSetup(setup().copy(dnsServers = listOf("198.18.0.2", "fd00::53")))
+        assertTrue("'/data/h' dns 23456 '198.18.0.2,fd00::53' ''" in cmds)
+    }
+
+    @Test
+    fun noHelperDnsWithoutServers() =
+        assertTrue(
+            RootCommands.networkSetup(setup().copy(dnsServers = emptyList())).none {
+                " dns " in it
+            },
+        )
+
+    @Test
+    fun secondIpv4AddressUsesIpAddrAdd() {
+        val cmds =
+            RootCommands.networkSetup(setup().copy(addresses = listOf(v4, net("10.3.0.2/24"))))
+        assertEquals(1, cmds.count { it.startsWith("ndc interface setcfg") })
+        assertTrue("ndc interface setcfg 'wgtun3' '10.2.0.2' 32" in cmds)
+        assertTrue("ip addr add '10.3.0.2/24' dev 'wgtun3'" in cmds)
+    }
+
+    @Test
+    fun ipv6AddressUsesIpDash6AddrAdd() {
+        val cmds = RootCommands.networkSetup(setup().copy(addresses = listOf(v4, net("fd00::2"))))
+        assertTrue("ip -6 addr add 'fd00::2/128' dev 'wgtun3'" in cmds)
+        assertEquals(1, cmds.count { it.startsWith("ndc interface setcfg") })
+    }
+
+    @Test
+    fun blockIpv4AddsUnreachableDefaultRoute() {
+        val cmds = RootCommands.networkSetup(setup().copy(blockIpv4 = true))
+        assertTrue("ndc network route add 23456 'wgtun3' '0.0.0.0/0' unreachable" in cmds)
+        assertTrue(cmds.none { it.endsWith("'::/0' unreachable") })
+    }
+
+    @Test
+    fun blockIpv6AddsUnreachableDefaultRouteAndEnablesIpv6() {
+        val cmds =
+            RootCommands.networkSetup(
+                setup(capture = emptyList(), routes = listOf("0.0.0.0/0")).copy(blockIpv6 = true),
+            )
+        val enable = cmds.indexOf(enableIpv6)
+        val block = cmds.indexOf("ndc network route add 23456 'wgtun3' '::/0' unreachable")
+        assertTrue(enable >= 0)
+        assertTrue(block >= 0)
+        assertTrue(enable < block)
+        assertTrue(cmds.none { it.endsWith("'0.0.0.0/0' unreachable") })
+    }
+
+    @Test
+    fun noUnreachableRoutesByDefault() =
+        assertTrue(RootCommands.networkSetup(setup()).none { it.endsWith(" unreachable") })
+
+    @Test
+    fun ipv6RouteAloneEnablesIpv6BeforeIt() {
+        val cmds = RootCommands.networkSetup(setup(capture = emptyList()))
+        val enable = cmds.indexOf(enableIpv6)
+        val route = cmds.indexOf("ndc network route add 23456 'wgtun3' '::/0'")
+        assertTrue(enable >= 0)
+        assertTrue(route >= 0)
+        assertTrue(enable < route)
+    }
+
+    @Test
+    fun ipv6AddressAloneEnablesIpv6BeforeIt() {
+        val cmds =
+            RootCommands.networkSetup(
+                setup(capture = emptyList(), routes = listOf("0.0.0.0/0"))
+                    .copy(addresses = listOf(v4, net("fd00::2"))),
+            )
+        val enable = cmds.indexOf(enableIpv6)
+        val address = cmds.indexOf("ip -6 addr add 'fd00::2/128' dev 'wgtun3'")
+        assertTrue(enable >= 0)
+        assertTrue(address >= 0)
+        assertTrue(enable < address)
+    }
+
+    @Test
+    fun ipv6NotEnabledWithoutAnyIpv6Need() {
+        val cmds =
+            RootCommands.networkSetup(setup(capture = emptyList(), routes = listOf("0.0.0.0/0")))
+        assertTrue(cmds.none { "ipv6" in it })
+    }
+
+    @Test
+    fun noRoutingRangesMeansNoRulesAndNoUsers() {
+        val cmds = RootCommands.networkSetup(setup().copy(routingRanges = emptyList()))
+        assertTrue(cmds.none { "pref 12999" in it || it.startsWith("ndc network users add") })
+    }
+
+    @Test
+    fun usersBatchBoundaryAt18() {
+        fun users(count: Int) =
+            RootCommands.networkSetup(
+                    setup().copy(routingRanges = (0 until count).map { UidRange(it * 2, it * 2) }),
+                )
+                .count { it.startsWith("ndc network users add") }
+        assertEquals(1, users(18))
+        assertEquals(2, users(19))
     }
 }

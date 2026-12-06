@@ -12,6 +12,7 @@ import com.wgtunnel.parser.archive.ConfigArchive
 import com.zaneschepke.wireguardautotunnel.R
 import com.zaneschepke.wireguardautotunnel.core.lock.AppLockManager
 import com.zaneschepke.wireguardautotunnel.core.orchestration.AutoTunnelCoordinator
+import com.zaneschepke.wireguardautotunnel.core.orchestration.RootAccessDeniedException
 import com.zaneschepke.wireguardautotunnel.core.orchestration.TunnelBackendCoordinator
 import com.zaneschepke.wireguardautotunnel.core.orchestration.TunnelCoordinator
 import com.zaneschepke.wireguardautotunnel.core.tunnel.StrictSplitDefaults
@@ -349,11 +350,11 @@ class SharedAppViewModel(
 
         tunnelBackendCoordinator.changeMode(mode).onFailure {
             log.e(it) { "Failed to change app mode to $mode" }
+            val message =
+                if (it is RootAccessDeniedException) R.string.root_mode_root_required
+                else R.string.mode_change_failed
             postSideEffect(
-                GlobalSideEffect.Snackbar(
-                    StringValue.StringResource(R.string.mode_change_failed),
-                    ToastType.Error,
-                ),
+                GlobalSideEffect.Snackbar(StringValue.StringResource(message), ToastType.Error),
             )
         }
     }

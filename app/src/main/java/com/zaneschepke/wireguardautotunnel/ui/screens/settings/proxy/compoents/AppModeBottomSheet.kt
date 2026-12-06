@@ -1,5 +1,6 @@
 package com.zaneschepke.wireguardautotunnel.ui.screens.settings.proxy.compoents
 
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -20,24 +21,27 @@ fun AppModeBottomSheet(
     val context = LocalContext.current
 
     CustomBottomSheet(
-        enumEntries<TunnelMode>().map {
-            val icon = it.asIcon()
-            SheetOption(
-                icon,
-                label = it.asTitleString(context),
-                onClick = {
-                    onDismiss()
-                    onAppModeChange(it)
-                },
-                description =
-                    when (it) {
-                        TunnelMode.VPN -> stringResource(R.string.vpn_desc)
-                        TunnelMode.PROXY -> stringResource(R.string.local_proxy_desc)
-                        TunnelMode.LOCK_DOWN -> stringResource(R.string.lockdown_desc)
+        enumEntries<TunnelMode>()
+            .filter { it != TunnelMode.ROOT || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
+            .map {
+                val icon = it.asIcon()
+                SheetOption(
+                    icon,
+                    label = it.asTitleString(context),
+                    onClick = {
+                        onDismiss()
+                        onAppModeChange(it)
                     },
-                selected = tunnelMode == it,
-            )
-        },
+                    description =
+                        when (it) {
+                            TunnelMode.VPN -> stringResource(R.string.vpn_desc)
+                            TunnelMode.PROXY -> stringResource(R.string.local_proxy_desc)
+                            TunnelMode.LOCK_DOWN -> stringResource(R.string.lockdown_desc)
+                            TunnelMode.ROOT -> stringResource(R.string.root_mode_desc)
+                        },
+                    selected = tunnelMode == it,
+                )
+            },
     ) {
         onDismiss()
     }

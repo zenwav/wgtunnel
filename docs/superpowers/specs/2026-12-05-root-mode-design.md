@@ -315,11 +315,19 @@ New: `root_mode_desc`, `root_mode_root_required` ("Root access is required for R
 
 ## 9. Keeping both forks current
 
-- Engine fork: `git fetch upstream && git merge <upstream tag>`. Edited upstream files: `RuntimeManager.android.kt`, `backend/native/android/CMakeLists.txt`, `backend-android-jni/build.gradle.kts` (one line each in most places). Everything else is new files.
-- App fork: sync `master` from upstream (GitHub "Sync fork" or `git merge upstream/master`).
-  - Edited upstream files: `TunnelMode.kt`, `TunnelConfig.kt`, `UiExtensions.kt`, `AppModeBottomSheet.kt`, `SettingsScreen.kt`, `TunnelSettingsScreen.kt`, `AdvancedScreen.kt`, `DnsSettingsScreen.kt`, `AndroidIntegrationsScreen.kt`, `SplitTunnelViewModel.kt`, `SharedAppViewModel.kt`, `TunnelCoordinator.kt` (a few lines; logic in a new file), `TunnelBackendCoordinator.kt`, `AppBoostrapCoordinator.kt`, `StartupCoordinator.kt`, `TunnelProvider.kt`, `TunnelBackendProvider.kt`, `TunnelErrorEvent.kt`, `TunnelEventDispatcher.kt`, `strings.xml`, `settings.gradle.kts`, root `build.gradle.kts`, `build.yml`, `.gitignore`.
-  - Keep each edit small and local.
-- Keep the two in lockstep: when upstream changes `core` in `gradle/libs.versions.toml`, merge the same upstream core tag into the engine fork before building.
+Repos: app fork `zenwav/wgtunnel` (branch `feat/root-mode`, upstream `wgtunnel/android`), engine fork `zenwav/wgtunnel-core` (branch `feat/root-vpn`, upstream `wgtunnel/core`). CI (`build.yml`, run by hand only) checks out the engine fork next to the app and builds with `-Pwgtunnel.coreDir=wgtunnel-core`; its inputs `core_repository`/`core_ref` default to the fork and `feat/root-vpn`.
+
+Merging upstream:
+1. Engine first: `git fetch upstream`, then rebase `feat/root-vpn` onto (or merge) the upstream tag that the app's `gradle/libs.versions.toml` `core` version names. The two must move together: the app compiles against the engine source, not the Maven artifact of that version.
+2. App: sync `master` from upstream, then rebase `feat/root-mode` onto it.
+3. Resolve conflicts in the edited upstream files below, run `./gradlew format formatCheck`, `:app:testFdroidDebugUnitTest -Pwgtunnel.coreDir=../wgtunnel-core` (86 tests at the time of writing) and `:app:compileFdroidDebugKotlin -Pwgtunnel.coreDir=../wgtunnel-core`, then push both branches and run `build.yml` (owner: `nightly` + `fdroid`, signed with the owner's key from the `KEYSTORE`/`SIGNING_*` secrets).
+4. Re-run the device checks in 10/13 that the merged upstream change could touch.
+
+Edited upstream files (keep each edit small and local; everything else is new files):
+- Engine: `RuntimeManager.android.kt` (all changes gated on `rootVpnEnabled`), `UnderlayDnsBridge.kt` (root network handle takes precedence), `backend/native/android/CMakeLists.txt`, `backend-android-jni/build.gradle.kts`. New: `backend/src/{commonMain,androidMain}/kotlin/com/wgtunnel/backend/root/*`, `backend/native/android/roothelper/roothelper.c`. The fork changes no Go code.
+- App: `TunnelMode.kt`, `TunnelConfig.kt`, `UiExtensions.kt`, `AppModeBottomSheet.kt`, `SettingsScreen.kt`, `TunnelSettingsScreen.kt`, `DnsSettingsScreen.kt`, `AndroidIntegrationsScreen.kt`, `SplitTunnelViewModel.kt`, `SharedAppViewModel.kt`, `MainActivity.kt` (finish a VPN-mode switch after the permission prompt), `TunnelCoordinator.kt` (a few lines; logic in `RootModeSupport.kt`), `TunnelBackendCoordinator.kt`, `AppBoostrapCoordinator.kt`, `StartupCoordinator.kt`, `TunnelProvider.kt`, `TunnelBackendProvider.kt`, `TunnelErrorEvent.kt`, `TunnelEventDispatcher.kt`, `strings.xml`, `app/build.gradle.kts` (`nightly` falls back to `release` for the engine's modules built from source), `settings.gradle.kts`, root `build.gradle.kts`, `build.yml`, `.gitignore`. `AdvancedScreen.kt` needed no change.
+
+Conventions: Conventional Commits, GPG-signed; a fix to work already on the branch is folded into the commit that introduced the problem (`git commit --fixup` + autosquash rebase), then force-pushed with lease.
 
 ## 10. Verification
 
@@ -384,3 +392,52 @@ My calls (please check):
 - The protect grant is left in place after Root mode ends (so VPN mode keeps working), and re-granted automatically if Android withdraws it.
 - Stale rules are deleted by WG Tunnel's private priorities, mark and uid range, not by table name; stale netIds only after checking the boot id and that the netId still maps to our interface.
 - Root commands run on their own libsu root shell, built only from validated, quoted values.
+
+## 13. Device results (2026-12-06)
+
+Owner's phone: Xiaomi, Android 16 (SDK 36), KernelSU-Next (LKM), SELinux enforcing, IPv6-only mobile data with 464XLAT, plus an unvalidated Wi-Fi hotspot. Build: `nightly` + `fdroid` from CI, side by side with the official app. Tunnel: one Proton server (DNS `10.2.0.1`, AllowedIPs `0.0.0.0/0, ::/0`), global include list of 14 apps, seamless recovery on, restore-on-boot on. Other VPN: OpenVPN Connect 3.7.3, university profile (non-bypassable, split routes for private ranges, `::/0 unreachable`, pushes its own DNS servers, covers uids 0-99999).
+
+All results below are PASS unless noted.
+
+1. **Mode switch.** Root requested through its own `su` shell; no VPN permission prompt; Root → VPN tears the session down completely (needed the `MainActivity` fix, see Findings).
+2. **Start, include list.** `wgtunN` up; 24 routing ranges (apps, their SDK-sandbox uids, own uid per 6.3) and 22 DNS-capture ranges (own uid excluded). Included uids route through `wgtunN` (v4+v6), other uids and root through the mobile network. Resolver for our netId = FakeDNS `198.18.0.2`, `2001:db8::53`, params 1800/25/8/8/5000/2 (helper `dns` binder path works). An included browser exits at the Proton server; Chrome exits via the carrier. The WireGuard socket carries mark `0x20000` and leaves via the mobile network. Every `ndc` step answered `200 …` on Android 16.
+3. **With OpenVPN up.**
+   - Included apps keep routing through `wgtunN`.
+   - DNS: netd picks OpenVPN's resolver config for the included uids, but rule 12998 captures the queries (route with resolver mark `0x3006c` → table 31950 → `wgtunN`). Counters: `wgtunN` +6 packets for 3 lookups, OpenVPN's `tun0` +0.
+   - Chrome (not included) resolves intranet names through OpenVPN's DNS and loads two intranet sites over `tun0`.
+   - Android installs `IIF_MATCH` for app uids, but with allowed interface 0 (the wildcard), because the profile has no default route. So the ingress-filter risk in 6.5/11 does not bite this profile. A full-tunnel non-bypassable VPN would still be a risk.
+   - OpenVPN connecting after the root session started → `networkSetProtectDeny(ourUid)`, as predicted.
+   - A new root session re-grants protect at start.
+   - Mid-session (simulated deny, then a bounce that creates a new socket) → "protect() was refused; granting it again" → Healthy.
+4. **DNS modes.**
+   - Default (config DNS through FakeDNS) works.
+   - Encrypted (Quad9 DoH): the DoH connection runs inside the tunnel; `on.quad9.net` says "Yes, you ARE using quad9" once the browser's own secure DNS is off. With a browser's built-in secure DNS on (Cromite's default), the browser bypasses system DNS entirely, inside the tunnel. That is browser behaviour, not a leak.
+   - Split DNS: suffix → system DNS, rest → DoH.
+   - System only: works. The transit-policy row is locked to Redirect.
+5. **Peer DoH.** The bootstrap DoH path (protected sockets) resolved the DoH host in Root mode. Not tested: a peer with a hostname endpoint (the owner's config uses an IP).
+6. **Recovery.** Airplane on/off, Wi-Fi off/on and a 13-minute outdoor walk all keep the session. A 45–55 s endpoint block → seamless-recovery bounce, same root session and TUN. Not tested: a real Wi-Fi↔mobile handover (the hotspot Wi-Fi has no internet).
+7. **IPv6.**
+   - With `::/0` in AllowedIPs: included apps' IPv6 is routed into the tunnel (no leak). Proton gives no v6 address, so it gets no reply, as in VPN mode.
+   - IPv4-only copy of the config: the v6 table gets `unreachable default`, which netd on Android 16 accepts. Included apps' IPv6 fails fast with "No route to host".
+8. **Tunnel all apps** (global list off).
+   - Routing covers `0-99999`.
+   - DNS capture covers app uids only, minus our uid and every VpnService app (OpenVPN, the official WG Tunnel and two others).
+   - System and root traffic go through the tunnel, and the mobile network stays VALIDATED.
+   - Exclude-list mode was not run on the device; unit tests cover it.
+9. **Crash safety.**
+   - `am force-stop`: the watchdog (ppid 1, cgroup v2 `/`) cleans everything within 1 s. Included apps then resolve and connect over the normal network.
+   - `kill -9` → sticky restart (`VpnCompanionService` START_STICKY) → stale cleanup → new session within 5 s, also with OpenVPN already up.
+   - HyperOS blocks the restart and the boot start unless the app has **Autostart** (MIUI op 10008) and a battery-optimisation exemption. Set both, as for the official app.
+10. **Reboot with restore-on-boot.** The session file from the earlier boot is discarded by boot id; Healthy about 16 s after boot; no foreground-service start error.
+11. **Packet TTL 65.** Applied, tunnel healthy. Not tested: multihop (needs a second server).
+12. **Leaving Root mode.** No `wgtun*`, 12998/12999 or 31950 entries remain. `ip rule` and `ip -6 rule` match the pre-test snapshot after normalising the carrier and Wi-Fi renumbering caused by the tests. The protect grant stays, by design.
+13. **Other modes.**
+    - VPN mode and Proxy mode (SOCKS5) work.
+    - Lockdown works for TCP/UDP. ICMP gets no reply in Lockdown; that is upstream behaviour, because every fork change is gated on `rootVpnEnabled` and no Go code changed.
+
+Findings, fixed in the branch:
+
+- **Already-gone network.** When the restarted app and the dead session's cleanup script race, `ndc network destroy` answers `400 0 destroyNetwork() failed (Machine is not on the network)`. That now counts as destroyed (`RootCommands.isAlreadyDestroyed`).
+- **VPN-mode switch** (upstream behaviour). Picking VPN mode without VPN permission showed the prompt and then did nothing. `MainActivity` now finishes the switch when the app was not already in VPN mode.
+
+Owner setup notes: grant the app Autostart and a battery-optimisation exemption in HyperOS; turn off a browser's built-in secure DNS if the app's DNS setting should apply to it.

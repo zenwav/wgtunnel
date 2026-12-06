@@ -9,7 +9,7 @@ on:
         type: choice
         description: "Build type"
         required: true
-        default: debug
+        default: release
         options:
           - debug
           - nightly

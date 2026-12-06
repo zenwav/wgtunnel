@@ -5,6 +5,8 @@ import com.wgtunnel.backend.exception.BackendException
 sealed interface TunnelErrorEvent {
     data class VpnPermissionDenied(val tunnelId: Int) : TunnelErrorEvent
 
+    data class RootAccessDenied(val tunnelId: Int) : TunnelErrorEvent
+
     data class InternalFailure(val tunnelId: Int, val message: String) : TunnelErrorEvent
 
     data class Socks5PortUnavailable(val tunnelId: Int, val port: Int) : TunnelErrorEvent

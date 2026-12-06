@@ -6,6 +6,7 @@ import com.wgtunnel.parser.InterfaceSection
 import com.wgtunnel.parser.PeerSection
 import com.wgtunnel.parser.crypto.Key
 import com.zaneschepke.wireguardautotunnel.data.entity.TunnelConfig.Companion.GLOBAL_CONFIG_NAME
+import com.zaneschepke.wireguardautotunnel.domain.enums.TunnelMode
 import com.zaneschepke.wireguardautotunnel.ui.state.TunnelSummary
 import com.zaneschepke.wireguardautotunnel.util.extensions.defaultName
 
@@ -70,7 +71,9 @@ data class TunnelConfig(
             get() = config.isMetered
 
         override val strictSplitTunnel: Boolean
-            get() = generalSettings.strictSplitTunnelEnabled
+            get() =
+                generalSettings.strictSplitTunnelEnabled &&
+                    generalSettings.tunnelMode == TunnelMode.VPN
 
         override val ipStrategy: Tunnel.IpStrategy
             get() =

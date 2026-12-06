@@ -1,6 +1,7 @@
 package com.zaneschepke.wireguardautotunnel.root
 
 import com.wgtunnel.backend.root.RootArgs
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,6 +24,17 @@ class RootArgsTest {
         assertFalse(RootArgs.isValidSearchDomain("x'; reboot; '"))
         assertFalse(RootArgs.isValidSearchDomain("a b"))
         assertFalse(RootArgs.isValidSearchDomain(""))
+    }
+
+    @Test
+    fun sessionIds() {
+        assertTrue(RootArgs.isValidSessionId(UUID.randomUUID().toString()))
+        assertTrue(RootArgs.isValidSessionId("0b8e7c52-3f4a-4d1e-9a6b-2c5d8e1f7a90"))
+        assertFalse(RootArgs.isValidSessionId(""))
+        assertFalse(RootArgs.isValidSessionId("0B8E7C52-3F4A-4D1E-9A6B-2C5D8E1F7A90"))
+        assertFalse(RootArgs.isValidSessionId("0b8e7c52-3f4a-4d1e-9a6b-2c5d8e1f7a9"))
+        assertFalse(RootArgs.isValidSessionId("../root_vpn_session.json"))
+        assertFalse(RootArgs.isValidSessionId("0b8e7c52-3f4a-4d1e-9a6b-2c5d8e1f7a90\n"))
     }
 
     @Test

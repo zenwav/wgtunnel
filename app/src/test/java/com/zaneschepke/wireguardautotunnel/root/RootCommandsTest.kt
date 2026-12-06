@@ -5,6 +5,7 @@ import com.wgtunnel.backend.root.RootArgs
 import com.wgtunnel.backend.root.RootCommands
 import com.wgtunnel.backend.root.RootSession
 import com.wgtunnel.backend.root.UidRange
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -121,10 +122,17 @@ class RootCommandsTest {
 
     @Test
     fun cleanupScriptRemovesItsFiles() {
-        val s = RootSession(23456, "wgtun3", 10414, "boot")
-        val script = RootCommands.cleanupScript(s, "/d/session.json", "/d/cleanup.sh")
-        assertTrue(script.startsWith("#!/system/bin/sh\n"))
-        assertTrue(script.trimEnd().endsWith("rm -f '/d/session.json' '/d/cleanup.sh'"))
+        val s = RootSession(23456, "wgtun3", 10414, "boot", id = ID)
+        val lines = RootCommands.cleanupScript(s, "/d/session.json", "/d/cleanup.sh").lines()
+        assertEquals("#!/system/bin/sh", lines.first())
+        assertEquals(
+            "if grep -qF '\"id\":\"$ID\"' '/d/session.json' 2>/dev/null; " +
+                "then rm -f '/d/session.json'; fi",
+            lines[lines.size - 3],
+        )
+        // Last, so a script file that is gone means a script that finished.
+        assertEquals("rm -f '/d/cleanup.sh'", lines[lines.size - 2])
+        assertEquals("", lines.last())
     }
 
     // --- fix round 1: argument safety edge cases ---
@@ -138,7 +146,7 @@ class RootCommandsTest {
         ranges: List<UidRange> = listOf(UidRange(10308, 10308)),
         capture: List<UidRange> = emptyList(),
         dnsTable: Int? = null,
-    ) = RootSession(netId, "wgtun3", 10414, "boot", ranges, capture, dnsTable)
+    ) = RootSession(netId, "wgtun3", 10414, "boot", ranges, capture, dnsTable, ID)
 
     @Test
     fun simpleBuilderFormats() {
@@ -153,7 +161,8 @@ class RootCommandsTest {
             RootCommands.interfaceAdd(23456, "wgtun3"),
         )
         assertEquals(
-            "'/data/h' tun 'wgtun3' 'wgtunnel.root.x' 'abc' '/d/c.sh'",
+            "'/data/h' tun 'wgtun3' 'wgtunnel.root.x' 'abc' " +
+                RootArgs.quote(RootCommands.watchdogCommand("wgtun3", "/d/c.sh")),
             RootCommands.helperTun("/data/h", "wgtun3", "wgtunnel.root.x", "abc", "/d/c.sh"),
         )
     }
@@ -233,8 +242,13 @@ class RootCommandsTest {
 
     @Test
     fun cleanupScriptExactAndQuotesPaths() {
+        val ours = "grep -qF '\"id\":\"$ID\"' '/d/session.json' 2>/dev/null"
         assertEquals(
-            "#!/system/bin/sh\nndc network destroy 23456\nrm -f '/d/session.json' '/d/cleanup.sh'\n",
+            "#!/system/bin/sh\n" +
+                "[ ! -e '/d/session.json' ] || $ours || exit 0\n" +
+                "ndc network destroy 23456\n" +
+                "if $ours; then rm -f '/d/session.json'; fi\n" +
+                "rm -f '/d/cleanup.sh'\n",
             RootCommands.cleanupScript(
                 session(ranges = emptyList()),
                 "/d/session.json",
@@ -248,9 +262,135 @@ class RootCommandsTest {
                 "/d/a b/cleanup.sh",
             )
         assertTrue(
-            quoted.trimEnd().endsWith("rm -f '/d/it'\\''s/session.json' '/d/a b/cleanup.sh'"),
+            quoted.startsWith(
+                "#!/system/bin/sh\n[ ! -e '/d/it'\\''s/session.json' ] || " +
+                    "grep -qF '\"id\":\"$ID\"' '/d/it'\\''s/session.json' 2>/dev/null || exit 0\n",
+            ),
         )
+        assertTrue(quoted.contains("then rm -f '/d/it'\\''s/session.json'; fi\n"))
+        assertTrue(quoted.endsWith("\nrm -f '/d/a b/cleanup.sh'\n"))
     }
+
+    // --- per-session cleanup script (R16) ---
+
+    @Test
+    fun cleanupScriptGuardIsTheFirstCommand() {
+        val lines =
+            RootCommands.cleanupScript(session(), "/d/session.json", "/d/cleanup.sh").lines()
+        // A missing session file means the app's storage was wiped (uninstall, cleared storage):
+        // clean up. Only another session's id means a newer session owns the network.
+        assertEquals(
+            "[ ! -e '/d/session.json' ] || " +
+                "grep -qF '\"id\":\"$ID\"' '/d/session.json' 2>/dev/null || exit 0",
+            lines[1],
+        )
+        assertTrue(lines[2].startsWith("while ip rule del"))
+    }
+
+    // --- watchdog command: works even when the app's files are deleted as it is killed ---
+
+    @Test
+    fun watchdogHandsOverToTheSessionScriptWhileItExists() =
+        assertEquals(
+            "if [ -r '/d/a b/c.sh' ]; then exec /system/bin/sh '/d/a b/c.sh'; fi",
+            RootCommands.watchdogCommand("wgtun3", "/d/a b/c.sh").lines().first(),
+        )
+
+    @Test
+    fun watchdogFallbackDoesNotWaitWhenTheLinkIsGone() =
+        assertEquals(
+            "i=0; while [ \$i -lt 5 ] && ip link show dev 'wgtun3' >/dev/null 2>&1; do " +
+                "sleep 0.2; i=\$((i+1)); done",
+            RootCommands.watchdogCommand("wgtun3", "/d/c.sh").lines()[1],
+        )
+
+    @Test
+    fun watchdogFallbackSkipsWhenANewerSessionOwnsTheInterface() =
+        assertEquals(
+            "ip link show dev 'wgtun3' >/dev/null 2>&1 && exit 0",
+            RootCommands.watchdogCommand("wgtun3", "/d/c.sh").lines()[2],
+        )
+
+    @Test
+    fun watchdogFallbackSweepsOurPrioritiesAndTable() =
+        assertTrue(
+            RootCommands.watchdogCommand("wgtun3", "/d/c.sh")
+                .lines()
+                .containsAll(RootCommands.orphanSweep()),
+        )
+
+    @Test
+    fun watchdogFallbackDestroysOnlyOurNetworksOnThatInterface() =
+        assertEquals(
+            "for v in $( (ip rule; ip -6 rule) | sed -n " +
+                "'s/.*fwmark 0x\\([0-9a-f]*\\)\\/0x[0-9a-f]* lookup wg\\.t3 *$/\\1/p' " +
+                "| sort -u); do n=$((0x\$v & 0xffff)); " +
+                "[ \$n -ge 4096 ] && [ \$n -le 64511 ] && ndc network destroy \$n; done",
+            RootCommands.watchdogCommand("wg.t3", "/d/c.sh").lines().last { it.isNotEmpty() },
+        )
+
+    @Test
+    fun watchdogCommandRejectsBadInterfaceNames() {
+        for (bad in listOf("a b", "a'b", "", "x;reboot", "wgtun3\n")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.watchdogCommand(bad, "/d/c.sh")
+            }
+        }
+    }
+
+    @Test
+    fun cleanupScriptNeedsASessionId() {
+        for (bad in listOf("", "x", "$ID'; reboot; '", ID.uppercase(), "$ID-0")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                RootCommands.cleanupScript(
+                    session().copy(id = bad),
+                    "/d/session.json",
+                    "/d/cleanup.sh",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun sessionMarkerMatchesTheSessionFile() {
+        // RootSessionStore's settings: the guard greps the file it writes.
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+        val written = json.encodeToString(RootSession.serializer(), session())
+        assertTrue(RootCommands.sessionMarker(ID) in written)
+        assertFalse(RootCommands.sessionMarker(OTHER_ID) in written)
+    }
+
+    @Test
+    fun sessionFileWithoutIdStillLoads() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = json.decodeFromString(RootSession.serializer(), OLD_SESSION_JSON)
+        assertEquals("", old.id)
+        assertEquals(23456, old.netId)
+    }
+
+    @Test
+    fun networkDestroyIsBoundsChecked() {
+        assertEquals("ndc network destroy 23456", RootCommands.networkDestroy(23456))
+        assertThrows(IllegalArgumentException::class.java) { RootCommands.networkDestroy(100) }
+        assertThrows(IllegalArgumentException::class.java) { RootCommands.networkDestroy(64512) }
+    }
+
+    @Test
+    fun orphanSweepClearsOurPrioritiesAndTheDnsTable() =
+        assertEquals(
+            listOf(
+                "while ip rule del pref 12999 2>/dev/null; do :; done",
+                "while ip -6 rule del pref 12999 2>/dev/null; do :; done",
+                "while ip rule del pref 12998 2>/dev/null; do :; done",
+                "while ip -6 rule del pref 12998 2>/dev/null; do :; done",
+                "ip route flush table 31950",
+                "ip -6 route flush table 31950",
+            ),
+            RootCommands.orphanSweep(),
+        )
 
     @Test
     fun invalidSearchDomainsAreDroppedFromHelperDns() {
@@ -422,5 +562,13 @@ class RootCommandsTest {
                 .count { it.startsWith("ndc network users add") }
         assertEquals(1, users(18))
         assertEquals(2, users(19))
+    }
+
+    private companion object {
+        const val ID = "0b8e7c52-3f4a-4d1e-9a6b-2c5d8e1f7a90"
+        const val OTHER_ID = "f3a1c9d2-7b6e-4f85-a0c4-9d2e1b3a6c57"
+        const val OLD_SESSION_JSON =
+            """{"netId":23456,"ifName":"wgtun3","uid":10414,"bootId":"boot","uidRanges":[],""" +
+                """"dnsCaptureRanges":[],"dnsTable":null}"""
     }
 }

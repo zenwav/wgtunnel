@@ -84,6 +84,12 @@ class AppBoostrapCoordinator(
     private suspend fun restoreBackendConfiguration() {
         val settings = settingsRepository.getGeneralSettings()
 
+        // Removes a root network a dead process left behind. It never asks for root when there is
+        // no session file, and a failure must not stop the lockdown restore below
+        runCatching { tunnelProvider.cleanupRootVpn() }
+            .onFailure { Timber.w(it, "Failed to clean up a stale root VPN session on startup") }
+        tunnelProvider.setRootVpnEnabled(settings.tunnelMode == TunnelMode.ROOT)
+
         when (settings.tunnelMode) {
             TunnelMode.LOCK_DOWN -> {
                 val lockdownSettings = lockdownRepository.getLockdownSettings()

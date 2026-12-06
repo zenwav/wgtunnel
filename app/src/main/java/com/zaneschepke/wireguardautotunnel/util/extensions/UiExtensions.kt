@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.Forward
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Block
@@ -78,6 +79,7 @@ fun TunnelMode.asTitleString(context: Context): String {
         TunnelMode.VPN -> asString(context)
         TunnelMode.PROXY -> asString(context)
         TunnelMode.LOCK_DOWN -> asString(context)
+        TunnelMode.ROOT -> asString(context)
     }
 }
 
@@ -86,6 +88,7 @@ fun TunnelMode.asString(context: Context): String {
         TunnelMode.VPN -> context.getString(R.string.vpn)
         TunnelMode.PROXY -> context.getString(R.string.local_proxy)
         TunnelMode.LOCK_DOWN -> context.getString(R.string.lockdown)
+        TunnelMode.ROOT -> context.getString(R.string.root)
     }
 }
 
@@ -95,6 +98,7 @@ fun TunnelMode.asIcon(): ImageVector {
         TunnelMode.VPN -> Icons.Outlined.VpnKey
         TunnelMode.PROXY -> ImageVector.vectorResource(R.drawable.proxy)
         TunnelMode.LOCK_DOWN -> Icons.Outlined.Lock
+        TunnelMode.ROOT -> Icons.Outlined.AdminPanelSettings
     }
 }
 

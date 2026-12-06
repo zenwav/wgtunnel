@@ -378,6 +378,34 @@ On the device (owner's phone over adb, debug build), checklist:
 - Apps cannot see the tunnel as a VPN (no `TRANSPORT_VPN`), and there is no VPN key icon from WG Tunnel. That is expected.
 - CI build time grows: the engine builds 4 ABIs with Go and C.
 
+Smaller items the reviews left open, each judged safe to leave for now (pick them up when touching the area):
+- **`RootArgs`:**
+  - the search-domain pattern lets a name over 253 characters, or a label starting or ending with `-`, through (netd validates it anyway);
+  - `canonicalNetwork("/24")` reads a blank address as loopback (harmless, no injection);
+  - rule add and delete selectors are built separately (could share one helper).
+- **Native helper:**
+  - the watchdog could close inherited fds above 2;
+  - the TUN could be opened with `IFF_TUN_EXCL`;
+  - also write `/acct/cgroup.procs` for Android 12 devices that keep process groups there;
+  - fsync the extracted helper before the rename.
+- **TUN handoff:**
+  - a tiny fd-reuse race between `shutdownInput` and `closeServer`;
+  - the one-time token appears in debug-level root-command logs (redact it);
+  - the 5 s budget includes waiting for the `RootShell` lock.
+- **`bypass()`** logs every failure instead of once per session.
+- **`RuntimeManager`:**
+  - `destroyVpnRuntime` creates the `RootVpnRuntime` object for VPN-only users (no side effects; a `peek()` would avoid it);
+  - `clearVpnService` installs the root protector even with no root session (harmless);
+  - `stopVpnServiceBeforeRoot` fails the start if a VpnService cannot be destroyed, for example a system Always-on one.
+- **App:**
+  - `runCatching` around the startup `cleanupRootVpn` and around `stopVpnService` in `handleAlwaysOnTrigger` also catches `CancellationException`;
+  - `AppModeBottomSheet` shows no selection if ROOT is saved on Android below 12;
+  - the `PROXY || ROOT` / `VPN || ROOT` checks repeat in three places (a `TunnelMode` helper would centralise them).
+- **Tests missing:**
+  - `UnderlayDnsBridge` handle precedence (needs a JNI seam);
+  - the `handleAlwaysOnTrigger` ROOT branch;
+  - `SplitTunnelViewModel.needsRestart`.
+
 ## 12. Decisions
 
 Decided by the owner: root mode via the engine fork (approach 2); keep AmneziaWG, multihop etc. in non-root modes too; no Lockdown in Root mode; Encrypted DNS (DoH, e.g. Quad9) and Split DNS must work in Root mode; automatic reconnection and autostart must work; builds in GitHub Actions; test builds are debug builds installed side by side; if WG Tunnel's process dies, tunnelled apps fall back to the normal network, like VPN mode; the other VPN is OpenVPN Connect, which claims every app but is only used from Chrome for university sites.

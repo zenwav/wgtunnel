@@ -321,7 +321,7 @@ Repos: app fork `zenwav/wgtunnel` (branch `feat/root-mode`, upstream `wgtunnel/a
 Merging upstream:
 1. Engine first: `git fetch upstream`, then rebase `feat/root-vpn` onto (or merge) the upstream tag that the app's `gradle/libs.versions.toml` `core` version names. The two must move together: the app compiles against the engine source, not the Maven artifact of that version.
 2. App: sync `master` from upstream, then rebase `feat/root-mode` onto it.
-3. Resolve conflicts in the edited upstream files below, run `./gradlew format formatCheck`, `:app:testFdroidDebugUnitTest -Pwgtunnel.coreDir=../wgtunnel-core` (86 tests at the time of writing) and `:app:compileFdroidDebugKotlin -Pwgtunnel.coreDir=../wgtunnel-core`, then push both branches and run `build.yml` (owner: `nightly` + `fdroid`, signed with the owner's key from the `KEYSTORE`/`SIGNING_*` secrets).
+3. Resolve conflicts in the edited upstream files below, run `./gradlew format formatCheck`, `:app:testFdroidDebugUnitTest -Pwgtunnel.coreDir=../wgtunnel-core` (86 tests at the time of writing) and `:app:compileFdroidDebugKotlin -Pwgtunnel.coreDir=../wgtunnel-core`, then push both branches and run `build.yml` (owner: `nightly` + `fdroid` to test a merge or a risky change first, then `release` + `fdroid` for daily use; `release` has the official app's id, so the official app is not installed; both are signed with the owner's key from the `KEYSTORE`/`SIGNING_*` secrets; never run the release and nightly builds in Root mode at the same time).
 4. Re-run the device checks in 10/13 that the merged upstream change could touch.
 5. After installing an update, HyperOS resets the app's Autostart permission: turn it back on (App info → Autostart), or crash restarts and start-on-boot stop working.
 

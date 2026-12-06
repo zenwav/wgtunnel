@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 class TunnelCoordinator(
@@ -189,6 +190,22 @@ class TunnelCoordinator(
 
     private suspend fun getSnapshot(): RuntimeSettingsSnapshot {
         return runtimeSettingsSnapshotState.filterNotNull().first()
+    }
+
+    /**
+     * Waits, for about 2 s at most, until the cached settings snapshot that starts read shows
+     * [mode]. Room re-emits a saved mode a moment after the write, and a start queued on the tunnel
+     * lock would otherwise run in the old mode. Does not take [tunnelMutex]: called while it is
+     * held.
+     */
+    suspend fun awaitSnapshotMode(mode: TunnelMode) {
+        val seen =
+            withTimeoutOrNull(SNAPSHOT_MODE_TIMEOUT_MS) {
+                runtimeSettingsSnapshotState.first { it?.general?.tunnelMode == mode }
+            }
+        if (seen == null) {
+            Timber.w("Settings snapshot still not in $mode after ${SNAPSHOT_MODE_TIMEOUT_MS}ms")
+        }
     }
 
     private val tunnelMutex = Mutex()
@@ -541,5 +558,9 @@ class TunnelCoordinator(
             appStateRepository.setLastActiveTunnelIds(ids.toList())
             appStateRepository.setLastUsedTunnelIds(ids.toList())
         }
+    }
+
+    private companion object {
+        const val SNAPSHOT_MODE_TIMEOUT_MS = 2_000L
     }
 }

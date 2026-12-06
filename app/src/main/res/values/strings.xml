@@ -652,6 +652,7 @@
     <string name="local_proxy_desc">Expose the tunnel as a local SOCKS5/HTTP proxy</string>
     <string name="lockdown_desc">Permanent kill switch that blocks all non-tunnel traffic</string>
     <string name="vpn_desc">Standard system-wide VPN mode</string>
+    <string name="root_mode_root_required">Root access is required for Root mode. Allow WG Tunnel in your root manager.</string>
     <string name="stop_on_no_internet_desc">Stop the tunnel when the device has no network connection</string>
     <string name="start_on_boot_desc">Start auto-tunnel automatically on boot</string>
     <string name="local_logging_desc">Local log storage with live viewer</string>

@@ -44,6 +44,10 @@ class TunnelBackendCoordinator(
                             .getOrThrow()
                     }
                     settingsRepository.updateAppMode(newMode)
+
+                    // A start queued on the lock runs as soon as it is released and reads the
+                    // cached settings snapshot, which only catches up with the write a moment later
+                    tunnelCoordinator.awaitSnapshotMode(newMode)
                 }
                     .onFailure { tunnelProvider.setRootVpnEnabled(oldMode == TunnelMode.ROOT) }
             }

@@ -6,6 +6,7 @@ import com.wgtunnel.backend.root.RootCommands
 import com.wgtunnel.backend.root.RootSession
 import com.wgtunnel.backend.root.UidRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -360,6 +361,56 @@ class RootCommandsTest {
     fun noRoutingRangesMeansNoRulesAndNoUsers() {
         val cmds = RootCommands.networkSetup(setup().copy(routingRanges = emptyList()))
         assertTrue(cmds.none { "pref 12999" in it || it.startsWith("ndc network users add") })
+    }
+
+    // --- ndc exits 0 whatever happens; only its reply line tells success from failure ---
+
+    @Test
+    fun ndcSuccessReplies() {
+        assertTrue(RootCommands.isNdcOk(listOf("200 0 success")))
+        assertTrue(RootCommands.isNdcOk(listOf("200 0 Interface configuration set")))
+    }
+
+    @Test
+    fun ndcFailureReplies() {
+        assertFalse(
+            RootCommands.isNdcOk(listOf("400 0 createVirtualNetwork() failed (File exists)")),
+        )
+        assertFalse(RootCommands.isNdcOk(listOf("500 0 Command not recognized")))
+    }
+
+    @Test
+    fun ndcWithoutOutputFailed() {
+        assertFalse(RootCommands.isNdcOk(emptyList()))
+        assertFalse(RootCommands.isNdcOk(listOf("", "  ")))
+    }
+
+    @Test
+    fun ndcTrailingBlankLineIsIgnored() =
+        assertTrue(RootCommands.isNdcOk(listOf("200 0 success", "")))
+
+    @Test
+    fun ndcOnlyTheLastReplyCounts() {
+        assertFalse(RootCommands.isNdcOk(listOf("200 0 success", "400 0 failed")))
+        assertFalse(RootCommands.isNdcOk(listOf("2000 0 success")))
+    }
+
+    // Seen on Android 16 when a restarted app and the dead session's cleanup script race
+    private val gone = listOf("400 0 destroyNetwork() failed (Machine is not on the network)")
+
+    @Test
+    fun destroyingAGoneNetworkSucceeded() =
+        assertTrue(RootCommands.isAlreadyDestroyed(RootCommands.networkDestroy(7822), gone))
+
+    @Test
+    fun goneReplyCountsOnlyForDestroy() {
+        assertFalse(RootCommands.isAlreadyDestroyed(RootCommands.networkCreate(7822), gone))
+        assertFalse(
+            RootCommands.isAlreadyDestroyed(
+                RootCommands.networkDestroy(7822),
+                listOf("400 0 destroyNetwork() failed (Device or resource busy)"),
+            ),
+        )
     }
 
     @Test

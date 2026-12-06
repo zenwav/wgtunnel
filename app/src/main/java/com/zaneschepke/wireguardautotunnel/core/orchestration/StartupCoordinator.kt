@@ -1,8 +1,14 @@
 package com.zaneschepke.wireguardautotunnel.core.orchestration
 
+import android.content.Context
+import com.wgtunnel.backend.BackendRuntime
+import com.zaneschepke.wireguardautotunnel.R
+import com.zaneschepke.wireguardautotunnel.domain.enums.TunnelMode
 import com.zaneschepke.wireguardautotunnel.domain.repository.AppStateRepository
+import com.zaneschepke.wireguardautotunnel.domain.repository.GeneralSettingRepository
 import com.zaneschepke.wireguardautotunnel.domain.repository.IntegrationSettingsRepository
 import com.zaneschepke.wireguardautotunnel.domain.repository.TunnelRepository
+import com.zaneschepke.wireguardautotunnel.notification.TunnelNotificationService
 import kotlinx.coroutines.flow.first
 import timber.log.Timber
 
@@ -13,6 +19,9 @@ class StartupCoordinator(
     private val tunnelRepository: TunnelRepository,
     private val bootstrapCoordinator: AppBoostrapCoordinator,
     private val appStateRepository: AppStateRepository,
+    private val generalSettingRepository: GeneralSettingRepository,
+    private val tunnelNotificationService: TunnelNotificationService,
+    private val context: Context,
 ) {
 
     @Volatile private var vpnRevokedThisProcess = false
@@ -92,6 +101,28 @@ class StartupCoordinator(
     }
 
     suspend fun handleAlwaysOnTrigger() {
+        // Android starts our VpnService for Always-on whatever the app's own setting says. Root
+        // mode does not use the VPN slot, so release it for the user's other VPN app.
+        if (generalSettingRepository.getGeneralSettings().tunnelMode == TunnelMode.ROOT) {
+            Timber.d("Always-On trigger in Root mode: stopping the VpnService")
+            bootstrapCoordinator.isReady.first { it }
+            runCatching {
+                BackendRuntime.requireManager().stopVpnService()
+                // VpnService's start also brought up the companion service, which nothing
+                // else stops while no tunnel runs. Under the lock, so a start can't slip in.
+                tunnelCoordinator.exclusively {
+                    if (tunnelCoordinator.backendStatus.value.activeTunnels.isEmpty()) {
+                        BackendRuntime.requireManager().stopCompanionService()
+                    }
+                }
+            }
+                .onFailure { Timber.w(it, "Failed to stop the VpnService in Root mode") }
+            tunnelNotificationService.showError(
+                context.getString(R.string.root_mode_always_on_conflict),
+            )
+            return
+        }
+
         val settings = integrationRepository.getIntegrationSettings()
         if (!settings.isAlwaysOnVpnEnabled) {
             Timber.d("Always-On trigger ignored: support is disabled")

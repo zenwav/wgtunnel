@@ -121,5 +121,46 @@ class UidRangesTest {
     fun uidsForSkipsUnknownPackages() =
         assertEquals(setOf(10001), UidRanges.uidsFor(listOf("a", "b"), mapOf("a" to 10001)::get))
 
+    @Test
+    fun emptyIncludeListLeavesOnlyOwnUid() {
+        assertEquals(
+            emptyList<UidRange>(),
+            UidRanges.tunnelRanges(0, AppSelection.INCLUDE, emptySet(), 10414, false, true),
+        )
+        assertEquals(
+            listOf(r(10414), r(20414)),
+            UidRanges.tunnelRanges(0, AppSelection.INCLUDE, emptySet(), 10414, true, true),
+        )
+    }
+
+    // Only app ids 10000-19999 have SDK-sandbox twins; a system uid such as 1000 does not.
+    @Test
+    fun nonAppUidsGetNoSandboxUid() =
+        assertEquals(
+            listOf(r(1000), r(10308), r(20308)),
+            UidRanges.tunnelRanges(0, AppSelection.INCLUDE, setOf(1000, 10308), 10414, false, true),
+        )
+
+    @Test
+    fun lastAppIdsMergeWithTheirSandboxUids() =
+        assertEquals(
+            listOf(r(19998, 19999), r(29998, 29999)),
+            UidRanges.tunnelRanges(
+                0,
+                AppSelection.INCLUDE,
+                setOf(19998, 19999),
+                10414,
+                false,
+                true,
+            ),
+        )
+
+    @Test
+    fun dnsCaptureForAnotherUser() =
+        assertEquals(
+            listOf(r(1010000, 1010413), r(1010415, 1020413), r(1020415, 1029999)),
+            UidRanges.dnsCaptureRanges(listOf(r(1000000, 1099999)), 10, setOf(1010414), true),
+        )
+
     @Test fun toArgFormat() = assertEquals("10308-10308", r(10308).toArg())
 }

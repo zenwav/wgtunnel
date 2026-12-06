@@ -370,7 +370,12 @@ class MainActivity : AppCompatActivity() {
                             showVpnPermissionDialog = false
                             val (appMode, config) = requestingTunnelMode
                             when (appMode) {
-                                TunnelMode.VPN -> if (config != null) viewModel.startTunnel(config)
+                                TunnelMode.VPN ->
+                                    if (config != null) viewModel.startTunnel(config)
+                                    // A switch to VPN mode asked: finish it. Auto-tunnel only asks
+                                    // while already in VPN mode, so it never lands here.
+                                    else if (uiState.tunnelMode != TunnelMode.VPN)
+                                        viewModel.setAppMode(TunnelMode.VPN)
                                 TunnelMode.LOCK_DOWN -> viewModel.setAppMode(TunnelMode.LOCK_DOWN)
                                 else -> Unit
                             }

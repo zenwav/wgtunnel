@@ -274,9 +274,16 @@ fun SettingsScreen(
                 leading = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                 title = stringResource(R.string.kill_switch).capitalize(locale),
                 description = { DescriptionText(stringResource(R.string.lockdown_desc)) },
+                // Off limits in Root mode, as turning it on would take the VPN slot
+                enabled = appMode != TunnelMode.ROOT,
+                inactiveReason =
+                    if (appMode == TunnelMode.ROOT)
+                        stringResource(R.string.not_applied_in_root_mode)
+                    else null,
                 trailing = {
                     SwitchWithDivider(
                         checked = sharedUiState.killSwitchEnabled,
+                        enabled = appMode != TunnelMode.ROOT,
                         onClick = {
                             if (
                                 sharedUiState.hasActiveTunnel ||

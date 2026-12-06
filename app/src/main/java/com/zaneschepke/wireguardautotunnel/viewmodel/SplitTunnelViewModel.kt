@@ -81,7 +81,7 @@ class SplitTunnelViewModel(
                         val multihopApplies =
                             tunnel != null &&
                                 !tunnel.isGlobalConfig &&
-                                settings.tunnelMode == TunnelMode.VPN &&
+                                settings.tunnelMode != TunnelMode.PROXY &&
                                 !(settings.isGlobalSplitTunnelEnabled && globalTunnel != null)
                         val multihopEntry =
                             tunnel
@@ -151,7 +151,7 @@ class SplitTunnelViewModel(
         settings: GeneralSettings,
         status: BackendStatus,
     ): Boolean {
-        if (tunnel == null || settings.tunnelMode != TunnelMode.VPN) return false
+        if (tunnel == null || settings.tunnelMode == TunnelMode.PROXY) return false
         val activeIds = status.activeTunnels.keys
         // Only when this save changes the list a running VPN will use.
         return if (tunnel.isGlobalConfig) {

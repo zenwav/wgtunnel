@@ -50,7 +50,7 @@ fun SplitTunnelScreen(
     val requestApply =
         rememberRestartToApplyChanges(
             // Behind the kill switch the list isn't used, so there is nothing to restart
-            needsRestart = uiState.needsRestart && sharedUiState.nativeVpn,
+            needsRestart = uiState.needsRestart && sharedUiState.splitsApps,
             onSave = viewModel::save,
         )
 
@@ -108,7 +108,7 @@ fun SplitTunnelScreen(
         onStrictSplitClick = { navController.push(Route.Advanced) },
         multihopNote = multihopNote,
         inactiveNotice =
-            sharedUiState.vpnOnlyInactiveReason?.let {
+            sharedUiState.splitInactiveReason?.let {
                 stringResource(it) to
                     stringResource(
                         if (sharedUiState.tunnelMode == TunnelMode.PROXY)

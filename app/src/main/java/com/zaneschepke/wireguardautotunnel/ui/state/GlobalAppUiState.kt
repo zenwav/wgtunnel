@@ -41,12 +41,20 @@ data class GlobalAppUiState(
     val nativeVpn: Boolean
         get() = tunnelMode == TunnelMode.VPN && !killSwitchEnabled
 
+    /** App split tunneling also applies to a Root tunnel. Other VPN only settings don't. */
+    val splitsApps: Boolean
+        get() = nativeVpn || tunnelMode == TunnelMode.ROOT
+
+    val splitInactiveReason: Int?
+        get() = vpnOnlyInactiveReason.takeUnless { splitsApps }
+
     /** Why VPN only settings are saved but not applied, or null when they apply. */
     val vpnOnlyInactiveReason: Int?
         get() =
             when {
                 nativeVpn -> null
                 tunnelMode == TunnelMode.PROXY -> R.string.not_applied_in_proxy_mode
+                tunnelMode == TunnelMode.ROOT -> R.string.not_applied_in_root_mode
                 else -> R.string.not_applied_with_kill_switch
             }
 }

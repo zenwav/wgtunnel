@@ -37,6 +37,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zaneschepke.wireguardautotunnel.R
+import com.zaneschepke.wireguardautotunnel.domain.enums.TunnelMode
 import com.zaneschepke.wireguardautotunnel.ui.LocalIsAndroidTV
 import com.zaneschepke.wireguardautotunnel.ui.common.button.SurfaceRow
 import com.zaneschepke.wireguardautotunnel.ui.common.button.ThemedSwitch
@@ -88,6 +89,10 @@ fun AndroidIntegrationsScreen(viewModel: SettingsViewModel = koinViewModel()) {
                     title = stringResource(R.string.always_on_vpn_support),
                     onClick = { viewModel.setAlwaysOnVpnEnabled(!isAlwaysOnEnabled) },
                     description = { DescriptionText(stringResource(R.string.aovpn_description)) },
+                    inactiveReason =
+                        if (settingsState.settings.tunnelMode == TunnelMode.ROOT)
+                            stringResource(R.string.not_applied_in_root_mode)
+                        else null,
                 )
             }
         }

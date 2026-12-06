@@ -132,7 +132,9 @@ fun AdvancedScreen(
     }
 
     val applyGlobalSplit =
-        rememberRestartToApplyChanges(needsRestart = vpnActive) { restart ->
+        rememberRestartToApplyChanges(
+            needsRestart = uiState.tunnelActive && sharedUiState.splitsApps,
+        ) { restart ->
             pendingGlobalSplit?.let { viewModel.setGlobalSplitTunneling(it, restart) }
             pendingGlobalSplit = null
         }
@@ -224,7 +226,7 @@ fun AdvancedScreen(
                         globalSummary?.let { DescriptionText(splitAppsLabel(it)) }
                     }
                 },
-                inactiveReason = inactiveReason,
+                inactiveReason = sharedUiState.splitInactiveReason?.let { stringResource(it) },
                 onClick = {
                     uiState.globalTunnelConfig?.let {
                         navController.push(Route.SplitTunnelGlobal(id = it.id))

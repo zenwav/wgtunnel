@@ -269,7 +269,10 @@ class SharedAppViewModel(
                         state.copy(
                             theme = settings.display.theme,
                             tunnelMode = settings.general.tunnelMode,
-                            killSwitchEnabled = settings.lockdown.enabled,
+                            // Root mode suspends the kill switch and keeps the setting
+                            killSwitchEnabled =
+                                settings.lockdown.enabled &&
+                                    settings.general.tunnelMode != TunnelMode.ROOT,
                             tunnelNames = tunNames,
                             anyTunnelStopsWhenUnreachable = anyStopsWhenUnreachable,
                             alreadyDonated = settings.display.alreadyDonated,

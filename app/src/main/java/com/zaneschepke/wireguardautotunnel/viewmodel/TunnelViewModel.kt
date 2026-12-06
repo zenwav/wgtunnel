@@ -106,7 +106,7 @@ class TunnelViewModel(
         val managedGlobally = settings.isGlobalSplitTunnelEnabled && global != null
         val multihopNote =
             tunnel
-                ?.takeIf { settings.tunnelMode == TunnelMode.VPN }
+                ?.takeIf { settings.tunnelMode != TunnelMode.PROXY }
                 ?.let { multihopSplitNote(it, entry, managedGlobally) }
         val iface = (if (managedGlobally) global else tunnel)?.getConfig()?.`interface`
         val summary =

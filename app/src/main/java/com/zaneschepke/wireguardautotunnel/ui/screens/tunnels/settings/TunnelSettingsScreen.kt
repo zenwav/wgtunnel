@@ -152,7 +152,7 @@ fun TunnelSettingsScreen(
                 },
                 title = stringResource(R.string.splt_tunneling),
                 description = { uiState.appliedSplit?.let { SplitAppsDescription(it) } },
-                inactiveReason = inactiveReason,
+                inactiveReason = sharedUiState.splitInactiveReason?.let { stringResource(it) },
                 onClick = { navController.push(Route.SplitTunnel(id = id)) },
             )
             SurfaceRow(

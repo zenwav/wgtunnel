@@ -478,4 +478,22 @@ Follow-up on the fixed build (`nightly` from `70a3340a`, installed as an update)
 - HyperOS resets the app's Autostart permission when the APK is updated (the battery exemption survives). Re-enable it after every update.
 - The VPN-mode prompt fix is hard to trigger: Android remembers VPN consent per app (appop `ACTIVATE_VPN`), and `VpnService.prepare` silently makes a pre-consented app the VPN owner, disconnecting the other VPN without a dialog. The prompt, and so the fix, only matter for an app that has never been given consent.
 
+Leak and cleanup checks on the release build (Root mode, 2026-12-07):
+- **No IP leak from LibreTube or YTDLnis.**
+  - **LibreTube.** During playback every socket had the tunnel address as its source, including the video stream, the other APIs and DNS (to FakeDNS).
+  - **YTDLnis plugins.** They run as YTDLnis's own uid, so they use its routing. Each was run as that uid:
+    - python (yt-dlp) reported the Proton exit IP, and its downloads used tunnel sockets only;
+    - deno reported the Proton exit IP and solved YouTube's JS challenges;
+    - aria2c reported the Proton exit IP;
+    - ffmpeg, used as the downloader, fetched the video over a tunnel socket.
+  - **Per-app accounting** (`dumpsys netstats`): these apps' uids gained 0 bytes on mobile and Wi-Fi, while WG Tunnel's uid gained about 27 MB on mobile (the encrypted traffic).
+  - **Download Manager.** None of the included apps uses it, so the Root-mode Download Manager limitation does not affect this setup.
+- **aria2c (YTDLnis plugin) fails HTTPS with or without the tunnel:** `SSL certificate OpenSSL verify result: unable to get local issuer certificate`. Its OpenSSL build has no CA store on Android. Passing `--ca-certificate=<YTDLnis's python cert.pem>` fixes it, and that run still showed the Proton IP. This is a YTDLnis setting, not a WG Tunnel issue.
+- **Uninstall during a Root session.**
+  - **The bug.** An earlier build left its rules and netd network behind until the next Root start or a reboot. The uninstaller kills the app asynchronously and deletes its files right after, so the watchdog lost the files it depended on.
+  - **The fixed nightly (`3641d262`), with a throwaway tunnel:**
+    - force-stop: the session's script cleaned everything within 1 s;
+    - uninstall mid-session: every rule (both families and priorities), netd's rules and table 31950 were gone within 1 s, and netd logged `networkDestroy` for the session's network at the moment of the uninstall.
+  - The release build was stopped for the test and restored afterwards.
+
 Owner setup notes: grant the app Autostart and a battery-optimisation exemption in HyperOS; turn off a browser's built-in secure DNS if the app's DNS setting should apply to it.

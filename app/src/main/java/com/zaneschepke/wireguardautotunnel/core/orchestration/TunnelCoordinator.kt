@@ -286,6 +286,9 @@ class TunnelCoordinator(
         val monitoringSettings = snapshot.monitoring
         val lockdownSettings = snapshot.lockdown
 
+        // The engine falls back to VpnService unless this is set, so it is set on every start
+        tunnelProvider.setRootVpnEnabled(settings.tunnelMode == TunnelMode.ROOT)
+
         var config = tunnelConfig.getConfig()
 
         // makes sure Amnezia configs are 2.0 compatible
@@ -312,7 +315,12 @@ class TunnelCoordinator(
 
         settings = strictSplitDefaults.beforeStart(settings, runConfig)
 
-        val tunnelDnsConfig = dnsSettings.toTunnelDnsConfigOrNull(runConfig)
+        val tunnelDnsConfig =
+            if (settings.tunnelMode == TunnelMode.ROOT) {
+                RootModeSupport.rootTunnelDnsConfig(dnsSettings, runConfig)
+            } else {
+                dnsSettings.toTunnelDnsConfigOrNull(runConfig)
+            }
         val outerConfig = resolveOuterConfig(tunnelConfig, globalConfig, policy)
 
         val backendMode =
@@ -321,6 +329,15 @@ class TunnelCoordinator(
 
                     if (!serviceManager.hasVpnPermission()) {
                         _errors.emit(TunnelErrorEvent.VpnPermissionDenied(tunnelConfig.id))
+                        return
+                    }
+
+                    BackendMode.Vpn(runConfig)
+                }
+
+                TunnelMode.ROOT -> {
+                    if (!tunnelProvider.requestRootAccess()) {
+                        _errors.emit(TunnelErrorEvent.RootAccessDenied(tunnelConfig.id))
                         return
                     }
 

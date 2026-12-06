@@ -23,6 +23,11 @@ class TunnelBackendCoordinator(
             return Result.success(Unit)
         }
 
+        // Asked before taking the tunnel lock, because the root manager may show a prompt
+        if (newMode == TunnelMode.ROOT && !tunnelProvider.requestRootAccess()) {
+            return Result.failure(RootAccessDeniedException())
+        }
+
         // Holds the tunnel lock so a lockdown save or tunnel start can't rebuild the kill switch
         // in between, and is not cancellable so a half finished switch can't be left behind
         return withContext(NonCancellable) {
@@ -43,6 +48,10 @@ class TunnelBackendCoordinator(
             TunnelMode.LOCK_DOWN -> {
                 tunnelProvider.disableLockDown().getOrThrow()
             }
+            TunnelMode.ROOT -> {
+                tunnelProvider.setRootVpnEnabled(false)
+                tunnelProvider.cleanupRootVpn()
+            }
             else -> Unit
         }
     }
@@ -53,6 +62,8 @@ class TunnelBackendCoordinator(
                 val lockdownSettings = lockdownRepository.getLockdownSettings()
                 tunnelProvider.setLockDown(lockdownSettings).getOrThrow()
             }
+
+            TunnelMode.ROOT -> tunnelProvider.setRootVpnEnabled(true)
 
             TunnelMode.VPN,
             TunnelMode.PROXY -> Unit

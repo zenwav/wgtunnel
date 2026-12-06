@@ -25,7 +25,8 @@ interface TunnelProvider {
 
     /**
      * Turns the kill switch off if [settings] has it disabled. Otherwise sets which local networks
-     * can bypass it, then turns it on with [settings].
+     * can bypass it, then turns it on with [settings]. Stays off in Root mode, whatever [settings]
+     * say.
      */
     suspend fun applyKillSwitch(settings: LockdownSettings): Result<Unit>
 

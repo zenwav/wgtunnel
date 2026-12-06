@@ -65,7 +65,9 @@ class TunnelBackendProvider(
     }
 
     override suspend fun applyKillSwitch(settings: LockdownSettings): Result<Unit> {
-        if (!settings.enabled) return backend.disableKillSwitch()
+        // Root mode doesn't use the VPN slot the kill switch lives in. The setting is kept for when
+        // the user leaves Root mode
+        if (!settings.enabled || RuntimeManager.rootVpnEnabled) return backend.disableKillSwitch()
         return backend.setAllowedLocalNetworks(settings.localNetworks()).mapCatching {
             backend.setKillSwitch(settings.toKillSwitchConfig()).getOrThrow()
         }

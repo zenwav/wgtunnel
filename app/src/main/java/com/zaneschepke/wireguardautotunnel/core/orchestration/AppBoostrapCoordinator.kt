@@ -5,7 +5,9 @@ import co.touchlab.kermit.Logger
 import com.wgtunnel.backend.exception.BackendException
 import com.zaneschepke.logcatter.LogReader
 import com.zaneschepke.wireguardautotunnel.core.tunnel.TunnelProvider
+import com.zaneschepke.wireguardautotunnel.domain.enums.TunnelMode
 import com.zaneschepke.wireguardautotunnel.domain.repository.DnsSettingsRepository
+import com.zaneschepke.wireguardautotunnel.domain.repository.GeneralSettingRepository
 import com.zaneschepke.wireguardautotunnel.domain.repository.LockdownSettingsRepository
 import com.zaneschepke.wireguardautotunnel.domain.repository.MonitoringSettingsRepository
 import com.zaneschepke.wireguardautotunnel.domain.repository.TunnelRepository
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 private val log = Logger.withTag("AppBoostrapCoordinator")
 
 class AppBoostrapCoordinator(
+    private val settingsRepository: GeneralSettingRepository,
     private val monitoringRepository: MonitoringSettingsRepository,
     private val dnsRepository: DnsSettingsRepository,
     private val tunnelRepository: TunnelRepository,
@@ -86,6 +89,15 @@ class AppBoostrapCoordinator(
     }
 
     private suspend fun restoreBackendConfiguration() {
+        // Removes a root network a dead process left behind. It never asks for root when there is
+        // no session file, and a failure must not stop the kill switch restore below
+        runCatching { tunnelProvider.cleanupRootVpn() }
+            .onFailure { log.w(it) { "Failed to clean up a stale root VPN session on startup" } }
+        // Before the kill switch, which stays off in Root mode
+        tunnelProvider.setRootVpnEnabled(
+            settingsRepository.getGeneralSettings().tunnelMode == TunnelMode.ROOT,
+        )
+
         val killSwitch = lockdownRepository.getLockdownSettings()
         if (!killSwitch.enabled) return
         tunnelProvider.applyKillSwitch(killSwitch).onFailure {

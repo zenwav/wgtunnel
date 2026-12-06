@@ -134,4 +134,60 @@ class RootModeSupportTest {
         assertEquals(listOf("https://dns.quad9.net/dns-query"), result.upstream)
         assertEquals(ForeignDnsPolicy.REDIRECT, result.foreignDnsPolicy)
     }
+
+    @Test
+    fun defaultModeKeepsEveryServerAndItsPort() =
+        assertEquals(
+            listOf("10.2.0.1:53", "[2001:db8::1]:53", "9.9.9.9:5353"),
+            RootModeSupport.rootTunnelDnsConfig(
+                    DnsSettings(),
+                    config("10.2.0.1, 2001:db8::1, 9.9.9.9:5353"),
+                )!!
+                .upstream,
+        )
+
+    // Root mode has no VpnService to send foreign DNS anywhere else, so Allow is redirected too.
+    @Test
+    fun systemOnlyModeForcesRedirect() {
+        val dns =
+            DnsSettings(
+                tunnelDnsMode = TunnelDnsMode.AllLocal,
+                foreignDnsPolicy = AppForeignDnsPolicy.Allow,
+            )
+        val result = RootModeSupport.rootTunnelDnsConfig(dns, config("10.2.0.1"))!!
+        assertEquals("local", result.defaultTransport)
+        assertEquals(ForeignDnsPolicy.REDIRECT, result.foreignDnsPolicy)
+    }
+
+    @Test
+    fun splitModeKeepsSuffixesAndForcesRedirect() {
+        val dns =
+            DnsSettings(
+                tunnelDnsMode = TunnelDnsMode.Split,
+                tunnelDnsProtocol = TunnelDnsProtocol.Doh,
+                tunnelDnsEndpoint = "https://dns.quad9.net/dns-query",
+                localSuffixes = "lan, example.net",
+                foreignDnsPolicy = AppForeignDnsPolicy.Allow,
+            )
+        val result = RootModeSupport.rootTunnelDnsConfig(dns, config("10.2.0.1"))!!
+        assertEquals("doh", result.defaultTransport)
+        assertEquals(listOf("https://dns.quad9.net/dns-query"), result.upstream)
+        assertEquals(listOf("lan", "example.net"), result.localSuffixes)
+        assertEquals(ForeignDnsPolicy.REDIRECT, result.foreignDnsPolicy)
+    }
+
+    @Test
+    fun splitModeWithTunnelServersUsesTheConfigDns() {
+        val dns =
+            DnsSettings(
+                tunnelDnsMode = TunnelDnsMode.Split,
+                tunnelDnsProtocol = TunnelDnsProtocol.Plain,
+                useTunnelDnsServersInSplit = true,
+                localSuffixes = "lan",
+            )
+        val result = RootModeSupport.rootTunnelDnsConfig(dns, config("10.2.0.1"))!!
+        assertEquals("plain", result.defaultTransport)
+        assertEquals(listOf("10.2.0.1:53"), result.upstream)
+        assertEquals(ForeignDnsPolicy.REDIRECT, result.foreignDnsPolicy)
+    }
 }

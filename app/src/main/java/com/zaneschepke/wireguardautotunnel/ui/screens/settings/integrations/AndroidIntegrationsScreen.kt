@@ -37,12 +37,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zaneschepke.wireguardautotunnel.R
+import com.zaneschepke.wireguardautotunnel.domain.enums.TunnelMode
 import com.zaneschepke.wireguardautotunnel.ui.LocalIsAndroidTV
 import com.zaneschepke.wireguardautotunnel.ui.common.button.SurfaceRow
 import com.zaneschepke.wireguardautotunnel.ui.common.button.ThemedSwitch
 import com.zaneschepke.wireguardautotunnel.ui.common.functions.rememberClipboardHelper
 import com.zaneschepke.wireguardautotunnel.ui.common.label.GroupLabel
 import com.zaneschepke.wireguardautotunnel.ui.common.text.DescriptionText
+import com.zaneschepke.wireguardautotunnel.ui.theme.Disabled
 import com.zaneschepke.wireguardautotunnel.util.extensions.launchVpnSettings
 import com.zaneschepke.wireguardautotunnel.viewmodel.SettingsViewModel
 import org.koin.androidx.compose.koinViewModel
@@ -60,6 +62,7 @@ fun AndroidIntegrationsScreen(viewModel: SettingsViewModel = koinViewModel()) {
     val clipboard = rememberClipboardHelper()
 
     val isAlwaysOnEnabled = settingsState.integrations.isAlwaysOnVpnEnabled
+    val alwaysOnUnavailable = settingsState.settings.tunnelMode == TunnelMode.ROOT
 
     Column(
         horizontalAlignment = Alignment.Start,
@@ -78,16 +81,34 @@ fun AndroidIntegrationsScreen(viewModel: SettingsViewModel = koinViewModel()) {
                     onClick = { context.launchVpnSettings() },
                 )
                 SurfaceRow(
-                    leading = { Icon(Icons.Outlined.VpnLock, contentDescription = null) },
+                    leading = {
+                        Icon(
+                            Icons.Outlined.VpnLock,
+                            contentDescription = null,
+                            tint =
+                                if (alwaysOnUnavailable) Disabled
+                                else MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
                     trailing = {
                         ThemedSwitch(
                             checked = isAlwaysOnEnabled,
                             onClick = { viewModel.setAlwaysOnVpnEnabled(it) },
+                            enabled = !alwaysOnUnavailable,
                         )
                     },
                     title = stringResource(R.string.always_on_vpn_support),
+                    enabled = !alwaysOnUnavailable,
                     onClick = { viewModel.setAlwaysOnVpnEnabled(!isAlwaysOnEnabled) },
-                    description = { DescriptionText(stringResource(R.string.aovpn_description)) },
+                    description = {
+                        DescriptionText(
+                            stringResource(
+                                if (alwaysOnUnavailable) R.string.unavailable_in_mode
+                                else R.string.aovpn_description,
+                            ),
+                            disabled = alwaysOnUnavailable,
+                        )
+                    },
                 )
             }
         }

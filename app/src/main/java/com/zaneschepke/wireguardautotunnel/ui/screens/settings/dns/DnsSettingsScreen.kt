@@ -429,7 +429,9 @@ fun DnsSettingsScreen(
                             }
                         }
                     }
-                    val transitPolicyLocked = sharedUiState.tunnelMode == TunnelMode.PROXY
+                    val transitPolicyLocked =
+                        sharedUiState.tunnelMode == TunnelMode.PROXY ||
+                            sharedUiState.tunnelMode == TunnelMode.ROOT
                     val transitPolicyValue =
                         if (transitPolicyLocked) ForeignDnsPolicy.Redirect
                         else uiState.dnsSettings.foreignDnsPolicy

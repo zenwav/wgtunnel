@@ -316,13 +316,14 @@ New: `root_mode_desc`, `root_mode_root_required` ("Root access is required for R
 
 ## 9. Keeping both forks current
 
-Repos: app fork `zenwav/wgtunnel` (branch `feat/root-mode`, upstream `wgtunnel/android`), engine fork `zenwav/wgtunnel-core` (branch `feat/root-vpn`, upstream `wgtunnel/core`). CI (`build.yml`, run by hand only) checks out the engine fork next to the app and builds with `-Pwgtunnel.coreDir=wgtunnel-core`; its inputs `core_repository`/`core_ref` default to the fork and `feat/root-vpn`.
+Repos: app fork `zenwav/wgtunnel` (branch `feat/root-mode`, upstream `wgtunnel/android`), engine fork `zenwav/wgtunnel-core` (branch `feat/root-vpn`, upstream `wgtunnel/core`). CI (`build.yml`, run by hand only) checks out the engine fork next to the app and builds with `-Pwgtunnel.coreDir=wgtunnel-core`; its inputs `core_repository`/`core_ref` default to the fork and `feat/root-vpn`. Every build runs the debug unit tests first (AGP has no unit-test tasks for `nightly`/`release`), and unless `publish_release` is unticked a separate job with write access publishes the APKs as a GitHub release tagged `root-<build type>-<run number>` (a pre-release unless the type is `release`).
 
 Merging upstream:
 1. Engine first: `git fetch upstream`, then rebase `feat/root-vpn` onto (or merge) the upstream tag that the app's `gradle/libs.versions.toml` `core` version names. The two must move together: the app compiles against the engine source, not the Maven artifact of that version.
 2. App: sync `master` from upstream, then rebase `feat/root-mode` onto it.
 3. Resolve conflicts in the edited upstream files below, run `./gradlew format formatCheck`, `:app:testFdroidDebugUnitTest -Pwgtunnel.coreDir=../wgtunnel-core` (86 tests at the time of writing) and `:app:compileFdroidDebugKotlin -Pwgtunnel.coreDir=../wgtunnel-core`, then push both branches and run `build.yml` (owner: `nightly` + `fdroid`, signed with the owner's key from the `KEYSTORE`/`SIGNING_*` secrets).
 4. Re-run the device checks in 10/13 that the merged upstream change could touch.
+5. After installing an update, HyperOS resets the app's Autostart permission: turn it back on (App info → Autostart), or crash restarts and start-on-boot stop working.
 
 Edited upstream files (keep each edit small and local; everything else is new files):
 - Engine: `RuntimeManager.android.kt` (all changes gated on `rootVpnEnabled`), `UnderlayDnsBridge.kt` (root network handle takes precedence), `backend/native/android/CMakeLists.txt`, `backend-android-jni/build.gradle.kts`. New: `backend/src/{commonMain,androidMain}/kotlin/com/wgtunnel/backend/root/*`, `backend/native/android/roothelper/roothelper.c`. The fork changes no Go code.
@@ -440,5 +441,13 @@ Findings, fixed in the branch:
 
 - **Already-gone network.** When the restarted app and the dead session's cleanup script race, `ndc network destroy` answers `400 0 destroyNetwork() failed (Machine is not on the network)`. That now counts as destroyed (`RootCommands.isAlreadyDestroyed`).
 - **VPN-mode switch** (upstream behaviour). Picking VPN mode without VPN permission showed the prompt and then did nothing. `MainActivity` now finishes the switch when the app was not already in VPN mode.
+
+Follow-up on the fixed build (`nightly` from `70a3340a`, installed as an update):
+- Package upgrade restore: "Restoring runtime state on package upgrade" → stale cleanup → Healthy about 4 s after install. netd logged the destroy race again (`networkDestroy(...)` then `... -> ServiceSpecificException(64, "Machine is not on the network")`), and the app logged no warning, so the already-gone fix works.
+- dnscheck.tools with the app's DNS on Encrypted (Quad9 DoH):
+  - In an included browser, the IP is the Proton server and every resolver is Quad9 (Singapore nodes); DNSSEC validation passes.
+  - In Chrome (not included), the IP is the carrier's and the resolvers are the university's upstream.
+- HyperOS resets the app's Autostart permission when the APK is updated (the battery exemption survives). Re-enable it after every update.
+- The VPN-mode prompt fix is hard to trigger: Android remembers VPN consent per app (appop `ACTIVATE_VPN`), and `VpnService.prepare` silently makes a pre-consented app the VPN owner, disconnecting the other VPN without a dialog. The prompt, and so the fix, only matter for an app that has never been given consent.
 
 Owner setup notes: grant the app Autostart and a battery-optimisation exemption in HyperOS; turn off a browser's built-in secure DNS if the app's DNS setting should apply to it.

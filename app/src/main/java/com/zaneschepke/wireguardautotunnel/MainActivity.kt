@@ -377,6 +377,10 @@ class MainActivity : AppCompatActivity() {
                                 requestingKillSwitch -> viewModel.setKillSwitchEnabled(true)
                                 appMode == TunnelMode.VPN && config != null ->
                                     viewModel.startTunnel(config)
+                                // A mode switch asked: finish it. Auto-tunnel only asks while
+                                // already in VPN mode, so it never lands here.
+                                appMode != null && appMode != uiState.tunnelMode ->
+                                    viewModel.setAppMode(appMode)
                             }
                         }
                         requestingTunnelMode = Pair(null, null)

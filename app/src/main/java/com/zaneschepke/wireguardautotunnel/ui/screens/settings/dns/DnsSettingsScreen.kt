@@ -147,7 +147,10 @@ fun DnsSettingsScreen(
 
     val privateDnsEnabled =
         uiState.systemDnsInfo?.privateDnsMode?.let { it != PrivateDnsMode.OFF } == true
-    val tunnelDnsActive = uiState.dnsSettings.tunnelDnsMode != TunnelDnsMode.Off
+    // Root mode always sends DNS through FakeDNS, whatever the DNS mode
+    val tunnelDnsActive =
+        uiState.dnsSettings.tunnelDnsMode != TunnelDnsMode.Off ||
+            sharedUiState.tunnelMode == TunnelMode.ROOT
 
     Column(
         horizontalAlignment = Alignment.Start,
@@ -446,7 +449,9 @@ fun DnsSettingsScreen(
                             }
                         }
                     }
-                    val transitPolicyLocked = sharedUiState.tunnelMode == TunnelMode.PROXY
+                    val transitPolicyLocked =
+                        sharedUiState.tunnelMode == TunnelMode.PROXY ||
+                            sharedUiState.tunnelMode == TunnelMode.ROOT
                     val transitPolicyValue =
                         if (transitPolicyLocked) ForeignDnsPolicy.Redirect
                         else uiState.dnsSettings.foreignDnsPolicy

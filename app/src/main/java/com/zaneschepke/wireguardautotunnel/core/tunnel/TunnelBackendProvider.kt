@@ -4,6 +4,7 @@ import com.wgtunnel.backend.Backend
 import com.wgtunnel.backend.Tunnel
 import com.wgtunnel.backend.model.BackendMode
 import com.wgtunnel.backend.model.dns.TunnelDnsConfig
+import com.wgtunnel.backend.service.RuntimeManager
 import com.wgtunnel.backend.state.BackendStatus
 import com.wgtunnel.parser.Config
 import com.zaneschepke.wireguardautotunnel.BuildConfig
@@ -73,5 +74,17 @@ class TunnelBackendProvider(
 
     override suspend fun updateTunnel(tunnel: Tunnel): Result<Unit> {
         return backend.updateTunnel(tunnel)
+    }
+
+    override fun setRootVpnEnabled(enabled: Boolean) {
+        RuntimeManager.rootVpnEnabled = enabled
+    }
+
+    override suspend fun requestRootAccess(): Boolean {
+        return RuntimeManager.requestRootAccess()
+    }
+
+    override suspend fun cleanupRootVpn() {
+        RuntimeManager.cleanupRootVpn()
     }
 }

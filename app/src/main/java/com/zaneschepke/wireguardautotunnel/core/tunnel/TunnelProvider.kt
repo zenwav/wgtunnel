@@ -29,6 +29,15 @@ interface TunnelProvider {
 
     suspend fun updateTunnel(tunnel: Tunnel): Result<Unit>
 
+    /** Runs [BackendMode.Vpn] on the root runtime instead of Android's VpnService. */
+    fun setRootVpnEnabled(enabled: Boolean)
+
+    /** Whether root is available, asking the root manager if needed. */
+    suspend fun requestRootAccess(): Boolean
+
+    /** Removes the root network a dead process left behind. */
+    suspend fun cleanupRootVpn()
+
     val backendStatus: StateFlow<BackendStatus>
 
     val events: Flow<TunnelEvent>

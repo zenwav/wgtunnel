@@ -71,6 +71,9 @@ fun AdvancedScreen(
     val strictApplies = sharedUiState.tunnelMode == TunnelMode.VPN
     val proxyDisabled = sharedUiState.tunnelMode == TunnelMode.PROXY
     val vpnActive = uiState.tunnelActive && strictApplies
+    // App split tunneling also applies to a Root tunnel; strict split does not
+    val splitNeedsRestart =
+        uiState.tunnelActive && (strictApplies || sharedUiState.tunnelMode == TunnelMode.ROOT)
     var pendingStrict by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var pendingGlobalSplit by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val applyStrict =
@@ -135,7 +138,7 @@ fun AdvancedScreen(
     }
 
     val applyGlobalSplit =
-        rememberRestartToApplyChanges(needsRestart = vpnActive) { restart ->
+        rememberRestartToApplyChanges(needsRestart = splitNeedsRestart) { restart ->
             pendingGlobalSplit?.let { viewModel.setGlobalSplitTunneling(it, restart) }
             pendingGlobalSplit = null
         }

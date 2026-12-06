@@ -154,7 +154,9 @@ fun TunnelSettingsScreen(
                 onClick = { navController.push(Route.IPv6(tunnel.id)) },
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val meteredDisabled = sharedUiState.tunnelMode == TunnelMode.PROXY
+                val meteredDisabled =
+                    sharedUiState.tunnelMode == TunnelMode.PROXY ||
+                        sharedUiState.tunnelMode == TunnelMode.ROOT
                 val meteredTunnelDesc =
                     if (meteredDisabled) stringResource(R.string.unavailable_in_mode)
                     else stringResource(R.string.metered_tunnel_desc)
@@ -164,12 +166,12 @@ fun TunnelSettingsScreen(
                             Icons.Outlined.DataUsage,
                             contentDescription = null,
                             tint =
-                                if (sharedUiState.tunnelMode == TunnelMode.PROXY) Disabled
+                                if (meteredDisabled) Disabled
                                 else MaterialTheme.colorScheme.onSurface,
                         )
                     },
                     title = stringResource(R.string.metered_tunnel),
-                    enabled = sharedUiState.tunnelMode != TunnelMode.PROXY,
+                    enabled = !meteredDisabled,
                     description = {
                         DescriptionText(meteredTunnelDesc, disabled = meteredDisabled)
                     },
@@ -177,7 +179,7 @@ fun TunnelSettingsScreen(
                         ThemedSwitch(
                             checked = tunnel.isMetered,
                             onClick = { viewModel.onMetered(it) },
-                            enabled = sharedUiState.tunnelMode != TunnelMode.PROXY,
+                            enabled = !meteredDisabled,
                         )
                     },
                     onClick = { viewModel.onMetered(!tunnel.isMetered) },

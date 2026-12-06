@@ -169,6 +169,26 @@ class TunnelEventDispatcher(
                         )
                     }
 
+                    is TunnelErrorEvent.RootAccessDenied -> {
+                        showOrNotify(
+                            scope = scope,
+                            foregroundAction = {
+                                globalEffectRepository.post(
+                                    Snackbar(
+                                        message =
+                                            DynamicString(
+                                                context.getString(
+                                                    R.string.root_mode_root_required,
+                                                ),
+                                            ),
+                                        type = ToastType.Error,
+                                    ),
+                                )
+                            },
+                            backgroundAction = { notificationManager.showRootShellAccess() },
+                        )
+                    }
+
                     is TunnelErrorEvent.InternalFailure -> {
                         showOrNotify(
                             scope = scope,

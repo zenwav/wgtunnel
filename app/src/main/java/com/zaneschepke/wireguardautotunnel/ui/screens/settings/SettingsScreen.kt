@@ -190,7 +190,8 @@ fun SettingsScreen(
                             }
                         }
                     when (uiState.settings.tunnelMode) {
-                        TunnelMode.VPN -> expand()
+                        TunnelMode.VPN,
+                        TunnelMode.ROOT -> expand()
                         TunnelMode.PROXY,
                         TunnelMode.LOCK_DOWN -> {
                             PreferenceTrailing { expand() }
@@ -203,7 +204,8 @@ fun SettingsScreen(
                     when (appMode) {
                         TunnelMode.PROXY -> navController.push(Route.ProxySettings)
                         TunnelMode.LOCK_DOWN -> navController.push(Route.LockdownSettings)
-                        TunnelMode.VPN -> showAppModeSheet = true
+                        TunnelMode.VPN,
+                        TunnelMode.ROOT -> showAppModeSheet = true
                     }
                 },
                 modifier = Modifier.focusRequester(focusRequester),

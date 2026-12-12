@@ -275,8 +275,8 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.manifest)
-// Local dev leak testing
-//    debugImplementation(libs.leakcanary.android)
+    // src/debug/LeakCanaryConfigProvider needs it; upstream 5.13.0 commented it out
+    debugImplementation(libs.leakcanary.android)
 
     // DI
     implementation(platform(libs.koin.bom))

@@ -524,4 +524,15 @@ Same phone after an upgrade to Android 17 (SDK 37) with HyperOS 4, kernel 6.6.11
 - **Found, not fixed:** connections an included app already has when the tunnel starts stall the same way (CLAUDE.md, deferred improvements).
 - The phone's rules, links and iptables matched the baseline afterwards.
 
+**The fix, on `root-release-14`** (app `8e1c0709`, engine `aaf9d2cf`), same day and phone:
+
+- **Connections on the tunnel's address after it ended:** all closed.
+  - stop: 10 open, none when the interface was gone (0.8 s); 6 open, 3 of them IPv6, the same;
+  - `kill -9` and force-stop: 4 still open when the interface went, none within 0.9 s of the kill. That is the cleanup script's part;
+  - the same for a stop and a `kill -9` with the other VPN connected.
+- **Other connections were left alone:** 29 of 29 kept over three stops beside the other VPN. When counting them, use fresh connections: servers hang up on silent ones after about 10 s, and Android closes a browser's about 3 s after it goes to the background.
+- **Switching directly between two tunnels with the same address,** both ways: the old connections were closed, the app reconnected, and the exit country changed.
+- **Beside the other VPN:** exits, DNS capture and the split route were as on the nightly.
+- **Not ours:** some free servers sometimes ignored a handshake, or accepted it and then stopped answering. The requests left on the mobile interface and no reply came back; 6 of 6 later starts of the same tunnel, three of them ended by a force-stop, got one.
+
 Owner setup notes: grant the app Autostart and a battery-optimisation exemption in HyperOS; turn off a browser's built-in secure DNS if the app's DNS setting should apply to it.

@@ -500,4 +500,28 @@ Leak and cleanup checks on the release build (Root mode, 2026-12-07):
     - uninstall mid-session: every rule (both families and priorities), netd's rules and table 31950 were gone within 1 s, and netd logged `networkDestroy` for the session's network at the moment of the uninstall.
   - The release build was stopped for the test and restored afterwards.
 
+### Android 17 and the 5.14 merge (2026-12-22)
+
+Same phone after an upgrade to Android 17 (SDK 37) with HyperOS 4, kernel 6.6.118 unchanged, freshly reset. Build `root-nightly-13` (app `0c4d3c49`, engine `e036e5e7`), another VPN app with a split profile beside it.
+
+- **Source comparison, `android-16.0.0_r1` to `android-17.0.0_r1`.**
+  - Unchanged: the DnsResolver call numbers and `ResolverParamsParcel` fields the helper uses, the fwmark bits, the rule priorities around 12998 and 12999, and every `ndc` command Root mode runs.
+  - Removed: legacy routes (`ndc network route legacy`), which Root mode never used.
+  - Changed: netd no longer destroys the sockets of a removed address; ConnectivityService does.
+    - This is Google's design, not HyperOS: netd commit `15a491b5253b` and Connectivity commit `fe1f5cbf3275`, behind `connectivity_service_destroy_socket`, which AOSP's own release config enables. It first ships in `android-16.0.0_r3`.
+    - For an address of a network it did not create, it only closes sockets marked with a netId below `MIN_NET_ID` (100). netd marks an app's sockets on a secure VPN network with the default network's netId (`getNetworkForConnectLocked`), 101 on the phone, so they never match.
+    - Seen on the phone, in Google's `com.google.android.tethering` module: `Destroyed 0 sockets`, then `Destroyed live tcp sockets for local address /10.2.0.2, netIdRanges[[0, 99]]`, with 5 connections left open. (`setprop log.tag.InetDiagMessage DEBUG` shows these lines.)
+- **Restore.** A backup from an earlier build restored into the new one and migrated to schema 50 with the tunnels, Root mode and app list intact.
+- **Passed:**
+  - start, routing, DNS capture and FakeDNS (Default and DoH), alone and with the other VPN connected; an included app's lookups sent nothing to the other VPN;
+  - the protect re-grant when the other VPN connects;
+  - stop, `kill -9` (clean after 2 s, reconnected after 3 s) and force-stop (clean after 2 s);
+  - mobile data off for 8 s: one seamless-recovery bounce, rules in place throughout;
+  - start on boot: up 14 s after the first unlock, the earlier boot's session discarded;
+  - VPN mode with and without the kill switch, and the permission prompt finishing a switch to VPN mode.
+- **Kill switch.** Turned on in VPN mode and then switched to Root: the VPN slot was released without a prompt, the setting stayed saved, an app restart did not bring it back, and the other VPN could connect. Back in VPN mode it was on again.
+- **Found: connections outlived the tunnel.** After a stop, an included app kept 6 connections on the tunnel's address and was still stuck on them more than 30 s later. `ss -K src <address>` closed only those, so teardown and the cleanup script now do that.
+- **Found, not fixed:** connections an included app already has when the tunnel starts stall the same way (CLAUDE.md, deferred improvements).
+- The phone's rules, links and iptables matched the baseline afterwards.
+
 Owner setup notes: grant the app Autostart and a battery-optimisation exemption in HyperOS; turn off a browser's built-in secure DNS if the app's DNS setting should apply to it.

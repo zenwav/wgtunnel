@@ -178,6 +178,8 @@ Owner decisions that shape the design:
   6. the protect grant;
   7. a session file plus a per-session cleanup script.
 
+  Teardown also closes the TCP connections still open from the tunnel's addresses (`RootCommands.closeConnections`), because Android no longer does. Since `android-16.0.0_r3`, ConnectivityService closes them instead of netd, and for an address it does not manage it only closes sockets marked with a netId below 100. Included apps' sockets carry the default network's netId, which is never that low.
+
   It also cleans up sessions left by a dead process, sweeps orphans, and in `bypass()` protects engine sockets (re-granting protect when Android withdraws it).
 - **Supporting classes**
   - `RootShell`: its own libsu shell. Never use the app's shared `Shell`.
@@ -293,6 +295,13 @@ Owner decisions that shape the design:
   - **DNS in a browser:** dnscheck.tools in an included browser. Turn off the browser's own secure DNS first, or it bypasses the app's DNS setting.
   - **Per-app leak check:** run `dumpsys netstats --poll` then `dumpsys netstats --uid` before and after using an app. An included app must gain no bytes on mobile (`type=0`) or Wi-Fi (`type=1`). Traffic inside our TUN is not counted there, while WG Tunnel's own uid gains the encrypted traffic (use that as the control).
   - **Helper binaries of an app** (for example YTDLnis's python, deno, ffmpeg and aria2c plugins) run under the host app's uid, so the routing rules cover them. Test them as that uid. The binaries are in each plugin's `lib/arm64` (`pm path <plugin>`), and their libraries are in the host app's private data.
+- **The owner's phone** runs Android 17 (SDK 37) on HyperOS 4 since December 2026, with the same 6.6.118 GKI kernel and KernelSU-Next as before. Root mode was tested on Android 16 first and again on 17 (spec §13).
+- **Driving the app from adb:**
+  - Root over adb needs **Shell** allowed in the KernelSU manager; a factory reset clears that.
+  - The screen locks after a minute. `settings put global stay_on_while_plugged_in 3` keeps it on; put it back to `0` afterwards.
+  - The widget receiver starts and stops a tunnel without the screen: as root, `am broadcast -n <app id>/com.zaneschepke.wireguardautotunnel.service.widget.TunnelWidgetActionReceiver -a com.zaneschepke.wireguardautotunnel.widget.CONNECT:<tunnel id> --ei widget_tunnel_id <tunnel id>` (`DISCONNECT` to stop).
+  - Don't judge connectivity by pinging `1.1.1.1` alone. The owner's carrier sometimes drops it while everything else works.
+- **After an Android upgrade,** compare the new release's source with the old one on `android.googlesource.com` before testing: `IDnsResolver.aidl` and `ResolverParamsParcel.aidl` (the helper hard-codes their call numbers and field order), netd's `NdcDispatcher.cpp`, `NetworkController.cpp`, `RouteController.h` and `Fwmark.h`, and `ConnectivityService.java`, where netd's jobs are moving. Compare release tags: AOSP's `main` stopped in March 2025. Between `16.0.0_r1` and `17.0.0_r1` only the socket change mattered.
 - **HyperOS (owner's phone):**
   - The app needs Autostart (appop `MIUIOP(10008)`) and a battery-optimisation exemption, or crash restarts and start-on-boot silently fail.
   - Installing an update resets Autostart.
@@ -304,10 +313,10 @@ Owner decisions that shape the design:
   - multihop;
   - exclude-list mode (unit-tested);
   - a peer with a hostname endpoint;
-  - the VPN-mode permission-prompt path (it only appears for an app with no stored VPN consent);
   - a full-tunnel non-bypassable "other VPN". That one would make Android's ingress filter (`IIF_MATCH` with a real interface) drop replies arriving on our TUN. The owner's split profile gets a wildcard filter, which is harmless.
 - **Root-mode limitation, by design:** downloads an included app hands to Android's system Download Manager run in the system's process. In Root mode they use the normal network, because only VPN mode lets Android route them through the app's VPN. To see which apps use it, run `content query --uri content://downloads/all_downloads --projection uid:notificationpackage` as root.
 - **Deferred improvements:**
+  - connections an included app already has when a Root tunnel starts are not closed, as Android does in VPN mode. They stall inside the tunnel (no leak) until the app gives up on them. `ss` on Android cannot filter by uid, so this needs netd's `socketDestroy` through the helper;
   - root commands have no timeout, so a hung `su` or `ndc` blocks tunnel controls;
   - each start and stop runs one `su` job per command (batch them per phase);
   - `RootVpnRuntime.plan()` has no unit tests (move its pure parts to `commonMain`);
@@ -329,6 +338,7 @@ Owner decisions that shape the design:
 - **Cleanup scripts.** They are per session and check the session id. A new session waits for a dead session's script and sweeps orphans.
 - **Mode switches.** `changeMode` waits for the settings snapshot rather than re-reading the mode in `startTunnelInternal`, so one start never mixes settings from two modes.
 - **Kill switch.** Upstream 5.14+ made it a setting instead of a mode. Root mode suspends it rather than clearing it, so leaving Root mode never leaves the user without the kill switch they turned on.
+- **Open connections.** They are closed after the network is destroyed, not before, or the apps would reconnect into the tunnel that is going away.
 - **Watchdog "done".** It comes after the netd teardown, so dying mid-teardown still gets cleaned up.
 
 ### Conventions for this fork

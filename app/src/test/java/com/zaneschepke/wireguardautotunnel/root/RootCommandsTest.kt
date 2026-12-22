@@ -271,6 +271,53 @@ class RootCommandsTest {
         assertTrue(quoted.endsWith("\nrm -f '/d/a b/cleanup.sh'\n"))
     }
 
+    // --- open connections: newer Android versions leave them open ---
+
+    @Test
+    fun closesConnectionsFromTheTunnelsAddresses() =
+        assertEquals(
+            listOf(
+                "ss -K -t -n src '10.2.0.2' >/dev/null 2>&1",
+                "ss -K -t -n src '[fd00::2]' >/dev/null 2>&1",
+            ),
+            RootCommands.closeConnections(
+                session().copy(addresses = listOf("10.2.0.2", "fd00::2")),
+            ),
+        )
+
+    @Test
+    fun closesNothingForAnAddressThatIsNotOne() =
+        assertEquals(
+            emptyList<String>(),
+            RootCommands.closeConnections(
+                session().copy(addresses = listOf("", "x; reboot", "a.b")),
+            ),
+        )
+
+    @Test
+    fun cleanupScriptClosesConnectionsOnceTheNetworkIsGone() {
+        val lines =
+            RootCommands.cleanupScript(
+                    session().copy(addresses = listOf("10.2.0.2")),
+                    "/d/session.json",
+                    "/d/cleanup.sh",
+                )
+                .lines()
+        val destroy = lines.indexOf("ndc network destroy 23456")
+        assertTrue(destroy > 0)
+        assertEquals("ss -K -t -n src '10.2.0.2' >/dev/null 2>&1", lines[destroy + 1])
+    }
+
+    @Test
+    fun sessionFilesFromBeforeAddressesStillLoad() =
+        assertEquals(
+            emptyList<String>(),
+            Json.decodeFromString<RootSession>(
+                    """{"netId":23456,"ifName":"wgtun3","uid":10414,"bootId":"b"}""",
+                )
+                .addresses,
+        )
+
     // --- per-session cleanup script (R16) ---
 
     @Test

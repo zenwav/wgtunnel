@@ -68,12 +68,13 @@ Koin starts in `WireGuardAutoTunnel.onCreate` with the modules in `di/`:
   5. run `StrictSplitDefaults.beforeStart`, which may enable strict split tunneling for users detected as being in Russia
   6. build the DNS config
   7. resolve the multihop outer config from `entryTunnelId`
-  8. map `TunnelMode` to a `BackendMode` (`Vpn`, `Proxy.Standard` or `Proxy.KillSwitchPrimary`)
+  8. map `TunnelMode` to a `BackendMode` (`Vpn` or `Proxy`). The engine then picks an `EnginePath` from the mode and the kill switch
 
   `TunnelConfig.toBackendTunnel()` adapts the domain model to the backend's `Tunnel` interface: features such as stats polling and recovery, and the IP strategy.
 - **Live updates:** `TunnelCoordinator` watches monitoring settings and per-tunnel flags and pushes changes to running tunnels with `TunnelProvider.updateTunnel`, without a restart. Changes to other settings (DNS, split tunneling, global Amnezia, proxy, …) take effect when the ViewModel's `save()` calls `tunnelCoordinator.restartActiveTunnels()`. Follow that pattern for new settings that change the run config. Bootstrap DNS, used to resolve endpoints, is a global backend setting applied by `DnsSettingsCoordinator`, both at startup and when it is saved.
 - `TunnelProvider` / `TunnelBackendProvider` are a thin adapter over `com.wgtunnel.backend.Backend`. `TunnelModule` builds the backend (`TunnelBackend`) and gives it the network state mapped from `networkmonitor`.
-- `TunnelMode` has four values: `VPN`, `PROXY` (local SOCKS5/HTTP), `LOCK_DOWN` (in-app kill switch) and this fork's `ROOT` (see "Root mode fork"). Switching modes means stopping tunnels and entering/exiting the kill switch or Root mode, all done in `TunnelBackendCoordinator`.
+- `TunnelMode` has three values: `VPN`, `PROXY` (local SOCKS5/HTTP) and this fork's `ROOT` (see "Root mode fork"). `TunnelBackendCoordinator` switches between them.
+- The **kill switch** (`LockdownSettings.enabled`, once the Lockdown mode) is a separate setting that works in VPN and Proxy mode. Every change goes through `TunnelProvider.applyKillSwitch`, and the engine moves running tunnels behind it or out from it. With it on, Android's VPN interface belongs to the kill switch, so per-app and per-tunnel VPN settings don't apply (`GlobalAppUiState.nativeVpn`).
 - `TunnelEventDispatcher` routes backend events and coordinator errors through `showOrNotify`: a snackbar via `GlobalEffectRepository` when the app is in the foreground, a system notification when it is in the background.
 - **Process restarts:** `StartupCoordinator` decides what runs after boot, a package upgrade, a sticky restart or an Always-on trigger. If auto-tunnel is enabled it takes precedence. Otherwise the default tunnel starts on boot (`startTunnelIfIdle`), and package-upgrade and sticky restarts bring back `lastActiveTunnelIds` (stored in DataStore). Revoking the VPN clears that list so nothing auto-restores.
 
@@ -147,7 +148,7 @@ Android has one VpnService slot per user. The owner keeps another VPN app (OpenV
 Owner decisions that shape the design:
 - Approach: fork the engine (userspace engine on a root-made TUN), not kernel WireGuard.
 - Keep every feature in the non-root modes. In Root mode, features that cannot work are greyed out, never crash.
-- No Lockdown in Root mode: it would block all apps, not just the tunnelled ones.
+- No kill switch (formerly Lockdown) in Root mode: it would block all apps, not just the tunnelled ones.
 - In Root mode these must work: encrypted DNS (Quad9 DoH) and Split DNS, automatic recovery, start on boot.
 - If the app dies, tunnelled apps fall back to the normal network, as in VPN mode.
 
@@ -199,19 +200,22 @@ Owner decisions that shape the design:
 - **`TunnelBackendCoordinator.changeMode`:**
   - asks for root before taking the lock;
   - enters and leaves Root;
+  - suspends the kill switch on the way into Root and turns it back on, before the new mode is saved, on the way out. If that fails, the app stays in Root mode;
   - waits for the settings snapshot to show the new mode, so queued starts don't use the old one.
 - **Startup:**
-  - `AppBoostrapCoordinator` cleans up stale sessions and sets the flag.
+  - `AppBoostrapCoordinator` cleans up stale sessions and sets the flag, before it restores the kill switch.
   - The `StartupCoordinator` Always-on guard stops the VpnService that Always-on started, and its companion service when no tunnel runs, and shows a notice.
 - **Guards:**
   - `TunnelConfig` reports strict split only in VPN mode.
-  - Metered, the DNS transit policy and the Always-on row are greyed out or locked in Root mode.
+  - `TunnelBackendProvider.applyKillSwitch` keeps the kill switch off while the engine flag is set. The saved setting is kept, but `GlobalAppUiState.killSwitchEnabled` is false in Root mode.
+  - Strict split, metered, the DNS transit policy and Always-on show upstream's `inactiveReason` note in Root mode. The kill switch row is disabled, because turning it on would call `VpnService.prepare` (invariant 2).
+  - App split tunneling does apply: use `GlobalAppUiState.splitsApps` for it and `nativeVpn` for VPN-only settings.
   - `RootAccessDenied` error event.
-- **`MainActivity`:** finishes a switch to VPN mode after the permission prompt.
+- **`MainActivity`:** finishes a mode switch after the VPN permission prompt.
 
 ### Invariants (check before changing, re-check after every upstream merge)
 
-1. **Non-root modes behave exactly as upstream.** Engine changes are gated on `rootVpnEnabled`, and the fork changes no Go code. A difference in VPN, Proxy or Lockdown mode is a fork bug.
+1. **Non-root modes behave exactly as upstream.** Engine changes are gated on `rootVpnEnabled`, and the fork changes no Go code. A difference in VPN or Proxy mode, with or without the kill switch, is a fork bug.
 2. **Root mode never calls `VpnService.prepare` or `hasVpnPermission`.** For an app the user has already consented to, `prepare` silently takes the VPN slot from the other VPN app.
 3. **Every root command goes through `RootShell`, built from validated, quoted values (`RootArgs`).** Configs come from imports and QR codes, so anything else is root shell injection.
 4. **`ndc` exits 0 whatever happens.** Success is its reply line (`200 …`). For a destroy, "Machine is not on the network" means the network is already gone. Keep that logic in `RootCommands` / `RootShellResult.isSuccess`.
@@ -309,7 +313,7 @@ Owner decisions that shape the design:
   - `RootVpnRuntime.plan()` has no unit tests (move its pure parts to `commonMain`);
   - parity with VPN mode: Root mode drops an unparseable `Address` entry with a log line, and VPN mode's behaviour there was never compared. Both modes skip included apps that aren't installed (seen on the device).
 - **Accepted:**
-  - ICMP gets no reply in Lockdown mode (upstream behaviour);
+  - ICMP gets no reply with the kill switch on (upstream behaviour);
   - after root is revoked, the watchdog can still run the app-written cleanup script once;
   - a VPN app that is prepared but never connects takes the protect grant back unnoticed until something renews it: a VPN network appearing or going away, a new protected socket (a seamless-recovery bounce, a custom bootstrap or DDNS lookup), or a tunnel restart. Existing WireGuard sockets keep their protect mark across network changes, so tunnel traffic carries on, but Local and System DNS lookups go elsewhere until then.
 
@@ -324,6 +328,7 @@ Owner decisions that shape the design:
 - **`ndc` replies.** Success is read from the reply line, as wg-quick does on Android.
 - **Cleanup scripts.** They are per session and check the session id. A new session waits for a dead session's script and sweeps orphans.
 - **Mode switches.** `changeMode` waits for the settings snapshot rather than re-reading the mode in `startTunnelInternal`, so one start never mixes settings from two modes.
+- **Kill switch.** Upstream 5.14+ made it a setting instead of a mode. Root mode suspends it rather than clearing it, so leaving Root mode never leaves the user without the kill switch they turned on.
 - **Watchdog "done".** It comes after the netd teardown, so dying mid-teardown still gets cleaned up.
 
 ### Conventions for this fork

@@ -302,6 +302,9 @@ Everything else (Amnezia normalising, global overrides, `StrictSplitDefaults`, w
 - Engine failures in Root mode arrive as `BackendException`s through the existing `TunnelErrorEvent.from` path. The root runtime throws `InternalError` (6.2), never `Unauthorized`, because `TunnelErrorEvent.from` maps `Unauthorized` to `VpnPermissionDenied` (`TunnelErrorEvent.kt:18-20`) and the user would be told about a VPN permission.
 
 ### 8.5 Greyed out in Root mode (existing pattern: `unavailable_in_mode`, `Disabled` tint, as Proxy mode does)
+
+> Changed by the merge of 2026-12-22 (upstream after 5.14.0, engine 1.17.1). Upstream replaced this pattern with an `inactiveReason` note on the row, and the Lockdown mode with a kill switch setting that works in every mode. Root mode now shows the note, and suspends the kill switch without clearing its setting. CLAUDE.md ("How it works", Guards) has the current behaviour.
+
 - `domain/model/TunnelConfig.kt` (`BackendTunnel.strictSplitTunnel`, lines 72-73): `generalSettings.strictSplitTunnelEnabled && generalSettings.tunnelMode == TunnelMode.VPN`. This covers start, live updates and bounces (6.6). The stored setting stays untouched, so it comes back in VPN mode.
 - `DnsSettingsScreen` (`transitPolicyLocked`, line 432): lock to Redirect for `PROXY` and `ROOT` (6.4).
 - `TunnelSettingsScreen`: "Metered tunnel" disabled for `PROXY` and `ROOT`; split tunneling stays enabled for `ROOT`.
@@ -360,7 +363,8 @@ On the device (owner's phone over adb, debug build), checklist:
 10. Reboot with start-on-boot: the tunnel comes up in Root mode, with the companion foreground service starting from the background (no `ForegroundServiceStartNotAllowedException` in logcat); a session file from before the reboot is discarded by boot id.
 11. Multihop and packet TTL in Root mode.
 12. Turn off/leave Root mode: no leftover links, rules or netIds (diff `ip rule`, `ip -6 rule`, `ip -o link`, `iptables-save`); the protect grant intentionally stays (6.2).
-13. VPN, Proxy and Lockdown modes still work as before (smoke test).
+13. VPN and Proxy modes still work as before, with and without the kill switch (smoke test).
+14. Kill switch on in VPN mode, then switch to Root mode: the kill switch row is off and disabled, no VPN permission prompt, OpenVPN can connect. Switch back to VPN mode: the kill switch is on again.
 
 ## 11. Risks and open items
 

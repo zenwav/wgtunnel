@@ -316,7 +316,14 @@ Owner decisions that shape the design:
   - a full-tunnel non-bypassable "other VPN". That one would make Android's ingress filter (`IIF_MATCH` with a real interface) drop replies arriving on our TUN. The owner's split profile gets a wildcard filter, which is harmless.
 - **Root-mode limitation, by design:** downloads an included app hands to Android's system Download Manager run in the system's process. In Root mode they use the normal network, because only VPN mode lets Android route them through the app's VPN. To see which apps use it, run `content query --uri content://downloads/all_downloads --projection uid:notificationpackage` as root.
 - **Deferred improvements:**
-  - connections an included app already has when a Root tunnel starts are not closed, as Android does in VPN mode. They stall inside the tunnel (no leak) until the app gives up on them. `ss` on Android cannot filter by uid, so this needs netd's `socketDestroy` through the helper;
+  - **connections an included app already has when a Root tunnel starts are not closed.** The owner chose to leave this until apps are seen hanging after a start.
+    - Symptom: an app in use when the tunnel starts hangs until it gives up on its old connections. Those still carry the mobile or Wi-Fi address, which the WireGuard server drops. New connections work and nothing leaks. Workaround: reopen the app, or start the tunnel first.
+    - Cause: ours, not Android's or HyperOS's, and on every Android version. For a VpnService VPN that is not bypassable, `ConnectivityService.updateVpnUidRanges` closes the TCP connections of the VPN's uids; it knows nothing about a network made with `ndc`.
+    - Fix to try first (not tested): `ss` cannot filter by uid, but `ss -tne` prints each connection's uid, so list them, keep those in the tunnel's uid ranges, and close each one with `ss -K` by its exact addresses and ports. If that does not work, call netd's `socketDestroy` through the helper.
+    - Do it after the uid rules are in place, or an app can reconnect outside the tunnel first. Best effort: a failure must not stop the tunnel from starting.
+    - Never close by local address alone: every other app shares it. Skip loopback connections, WG Tunnel's own uid and, with all apps or an exclude list, other VPN apps.
+    - UDP (QUIC) stays uncovered, as in Android.
+    - Test on a nightly: an included app reconnects at once, while connections of an app outside the list and of the other VPN survive;
   - root commands have no timeout, so a hung `su` or `ndc` blocks tunnel controls;
   - each start and stop runs one `su` job per command (batch them per phase);
   - `RootVpnRuntime.plan()` has no unit tests (move its pure parts to `commonMain`);
